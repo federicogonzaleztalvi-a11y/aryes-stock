@@ -928,24 +928,54 @@ function EnvioPanel({ brandCfg, setBrandCfg }) {
 // Es eje FISCAL solamente: el grupo / trato comercial se sigue otorgando en la
 // ficha (principio acceso ≠ crédito). Se guarda en brandcfg.tipoClientes.
 function TipoClientesPanel({ brandCfg, setBrandCfg }) {
-  const persist = (val) => {
-    const updated = { ...(brandCfg || {}), tipoClientes: val };
+  const tipo = brandCfg?.tipoClientes || 'con_rut';
+  const grupos = Array.isArray(brandCfg?.gruposCliente)
+    ? brandCfg.gruposCliente.filter(g => g && g.id && String(g.nombre || '').trim()) : [];
+  const save = (patch) => {
+    const updated = { ...(brandCfg || {}), ...patch };
     setBrandCfg(updated);
     db.upsert('app_config', { key: 'brandcfg', value: updated, org_id: getOrgId() }, 'key,org_id');
   };
   const card = { background: '#fff', border: '1px solid #e8e4de', borderRadius: 10, padding: '16px 20px', marginTop: 16 };
-  const inputStyle = { padding: '8px 11px', borderRadius: 6, border: '1px solid #e8e4de', fontSize: 14, background: '#fafaf7', color: '#1a1a18', cursor: 'pointer', maxWidth: 440 };
+  const inputStyle = { padding: '8px 11px', borderRadius: 6, border: '1px solid #e8e4de', fontSize: 14, background: '#fafaf7', color: '#1a1a18', cursor: 'pointer' };
+  const labelRow = { display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'Inter,sans-serif', fontSize: 13, color: '#4a4a48', flexWrap: 'wrap' };
   return (
     <div style={card}>
       <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>¿A quién le vendés?</div>
       <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 12, color: '#6a6a68', marginTop: 2, marginBottom: 12, maxWidth: 560 }}>
-        Define qué datos le pide el portal a un comprador nuevo. Si vendés a los dos, le preguntamos si tiene RUT y le pedimos sólo lo que corresponde (fiscales o mínimos). No cambia precios ni grupos: eso lo seguís manejando vos.
+        Define qué datos le pide el portal a un comprador nuevo. Si vendés a los dos, le preguntamos si tiene RUT y le pedimos sólo lo que corresponde (fiscales o mínimos).
       </div>
-      <select value={brandCfg?.tipoClientes || 'con_rut'} onChange={e => persist(e.target.value)} style={inputStyle}>
+      <select value={tipo} onChange={e => save({ tipoClientes: e.target.value })} style={{ ...inputStyle, maxWidth: 440 }}>
         <option value="con_rut">Sólo a empresas (con RUT) — pide datos fiscales</option>
         <option value="sin_rut">Sólo a consumidor final (sin RUT) — datos mínimos</option>
         <option value="ambos">A los dos — le pregunto al comprador si tiene RUT</option>
       </select>
+
+      {tipo === 'ambos' && (
+        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 12.5, color: '#6a6a68', maxWidth: 560 }}>
+            Cuando un comprador nuevo declara si tiene RUT, lo ponemos solo en el grupo que elijas (sólo si todavía no tiene grupo — lo que le asignes a mano siempre manda). Si el grupo tiene precios de mayorista o crédito, conviene dejarlo "sin grupo" y asignarlo vos tras revisarlo.
+          </div>
+          {grupos.length === 0 ? (
+            <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 12.5, color: '#9a9a98' }}>Creá grupos más abajo para poder mapearlos.</div>
+          ) : (<>
+            <label style={labelRow}>
+              <span style={{ minWidth: 100 }}>Con RUT →</span>
+              <select value={brandCfg?.grupoConRut || ''} onChange={e => save({ grupoConRut: e.target.value })} style={inputStyle}>
+                <option value="">Sin grupo (ve todo, lo asignás vos)</option>
+                {grupos.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+              </select>
+            </label>
+            <label style={labelRow}>
+              <span style={{ minWidth: 100 }}>Sin RUT →</span>
+              <select value={brandCfg?.grupoSinRut || ''} onChange={e => save({ grupoSinRut: e.target.value })} style={inputStyle}>
+                <option value="">Sin grupo (ve todo, lo asignás vos)</option>
+                {grupos.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+              </select>
+            </label>
+          </>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -1788,7 +1818,7 @@ export default function ConfigInline({
         <div>
           {/* Sub-tab bar */}
           {!integrationsOnly && <div style={{display:"flex",gap:8,borderRadius:6,overflowX:"auto",marginBottom:24,scrollbarWidth:"none"}}>
-            {[{id:"usuarios",l:"Usuarios"},{id:"roles",l:"Roles"},{id:"marca",l:"Marca"},{id:"facturacion_cfg",l:"Facturación DGI"},{id:"freight",l:"Flete"},{id:"email",l:"Emails"},{id:"integraciones",l:"Integraciones"},{id:"dominio",l:"Dominio"},{id:"zonas",l:"Zonas depósito"},{id:"portal",l:"Portal B2B"},{id:"datos",l:"Datos"},{id:"plan",l:"Plan"}].map(st=>(
+            {[{id:"usuarios",l:"Usuarios"},{id:"portal",l:"Portal B2B"},{id:"roles",l:"Roles"},{id:"marca",l:"Marca"},{id:"facturacion_cfg",l:"Facturación DGI"},{id:"freight",l:"Flete"},{id:"email",l:"Emails"},{id:"integraciones",l:"Integraciones"},{id:"dominio",l:"Dominio"},{id:"zonas",l:"Zonas depósito"},{id:"datos",l:"Datos"},{id:"plan",l:"Plan"}].map(st=>(
               <button key={st.id} onClick={()=>setSettingsTab(st.id)}
                 style={{flex:"0 0 auto",padding:"10px 16px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:T.sans,fontSize:12,fontWeight:600,
                   background:settingsTab===st.id?T.green:"#fff",color:settingsTab===st.id?"#fff":T.textSm,borderRadius:6,border:settingsTab===st.id?"none":"1px solid "+T.border}}>

@@ -88,6 +88,19 @@ export default async function handler(req, res) {
       if (!r.ok) return res.status(502).json({ error: 'No se pudieron guardar los datos' });
       const out = await r.json().catch(() => null);
       if (out === 'invalid_session') return res.status(401).json({ error: 'Sesión inválida' });
+      // Fase C — auto-landing: si el comprador declaró si tiene RUT o no, lo
+      // asignamos solo al grupo mapeado en la config de la org (la RPC sólo lo
+      // hace si el cliente aún no tiene grupo → no pisa lo que asignó el
+      // distribuidor). Best-effort: no bloquea el guardado del perfil si falla.
+      if (typeof body.tieneRut === 'boolean') {
+        try {
+          await fetch(`${SB_URL}/rest/v1/rpc/portal_apply_grupo`, {
+            method: 'POST',
+            headers: { ...H, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_token: getBearerToken(req), p_tiene_rut: body.tieneRut }),
+          });
+        } catch { /* best-effort: el grupo se puede asignar luego a mano */ }
+      }
       return res.status(200).json({ ok: true });
     } catch { return res.status(502).json({ error: 'Database error' }); }
   }

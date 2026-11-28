@@ -2703,7 +2703,9 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
         try {
           const pr = await fetch(`${window.location.origin}/api/perfil`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
-            body: JSON.stringify(perfil),
+            // Fase C — mandamos si declaró RUT (pregunta "¿Tenés RUT?") para que el
+            // server lo asigne solo al grupo mapeado si todavía no tiene grupo.
+            body: JSON.stringify({ ...perfil, tieneRut: modoRut === 'si' ? true : modoRut === 'no' ? false : null }),
           });
           if (!pr.ok) { const d = await pr.json().catch(() => ({})); setErr(d.error || 'No se pudieron guardar tus datos.'); setLoading(false); return; }
           setPerfilDirty(false);
