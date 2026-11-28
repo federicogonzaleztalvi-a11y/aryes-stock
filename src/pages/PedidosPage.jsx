@@ -2310,7 +2310,7 @@ const DIAS_SEMANA = [['Lun','Lun'],['Mar','Mar'],['Mié','Mié'],['Jue','Jue'],[
 
 // Formulario de datos de facturación/entrega (self-service) dentro del checkout.
 // Núcleo obligatorio: razón social, RUT, dirección de entrega, ciudad y contacto.
-function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
+function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut, onElegirModo }) {
   const [abierto, setAbierto] = useState(!!autoAbrir);
   const [verMas, setVerMas] = useState(false);
   const p = perfil || {};
@@ -2320,6 +2320,7 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
   const star = <b style={{ color: '#dc2626' }}>*</b>;
   const diasSel = (p.dias_recepcion || '').split(',').map(s => s.trim()).filter(Boolean);
   const fiscalIgual = !p.direccion_fiscal || p.direccion_fiscal === p.address;
+  const sinRut = modoRut === 'no';   // consumo final: datos mínimos, sin razón social ni RUT
   const toggleDia = (et) => {
     const set = new Set(diasSel);
     if (set.has(et)) set.delete(et); else set.add(et);
@@ -2328,12 +2329,25 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
   return (
     <div style={{ margin: '0 24px 16px', border: '1px solid #ececec', borderRadius: 14, background: '#fcfcfb' }}>
       <button onClick={() => setAbierto(a => !a)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'none', border: 'none', padding: '14px 16px', cursor: 'pointer', fontFamily: SANS }}>
-        <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18' }}>Datos de facturación y entrega</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18' }}>{sinRut ? 'Tus datos de entrega' : 'Datos de facturación y entrega'}</span>
         <span style={{ fontSize: 12, fontWeight: 600, color: nucleoCompleto ? '#059669' : '#d97706' }}>{nucleoCompleto ? '✓ Completos' : 'Faltan datos'} {abierto ? '▲' : '▼'}</span>
       </button>
       {abierto && (
         <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ fontSize: 11.5, color: '#9a9a98', lineHeight: 1.4 }}>Los campos con {star} son obligatorios para poder facturarte. Se guardan y no te los pedimos de nuevo.</div>
+          {/* Fase C — eje fiscal: si la org vende a ambos y el comprador no eligió, le
+              preguntamos si tiene RUT y le mostramos sólo los datos que correspondan. */}
+          {modoRut == null ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 2 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>¿Facturás con RUT?</div>
+              <div style={{ fontSize: 12.5, color: '#6a6a68', lineHeight: 1.4 }}>Así te pedimos sólo los datos que necesitás.</div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button onClick={() => onElegirModo && onElegirModo('si')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1.5px solid #e0e0d8', background: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, color: '#1a1a18', fontFamily: SANS }}>Sí, tengo RUT</button>
+                <button onClick={() => onElegirModo && onElegirModo('no')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1.5px solid #e0e0d8', background: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, color: '#1a1a18', fontFamily: SANS }}>No, consumo personal</button>
+              </div>
+            </div>
+          ) : (<>
+          <div style={{ fontSize: 11.5, color: '#9a9a98', lineHeight: 1.4 }}>Los campos con {star} son obligatorios{sinRut ? ' para tu pedido' : ' para poder facturarte'}. Se guardan y no te los pedimos de nuevo.</div>
+          {!sinRut && (<>
           <div><label style={lbl}>Razón social {star}</label>
             <input value={p.razon_social || ''} onChange={e => onCampo('razon_social', e.target.value)} style={{ ...inp, ...faltante(p.razon_social) }} placeholder="Nombre legal del negocio" /></div>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -2342,6 +2356,11 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
             <div style={{ flex: 1, minWidth: 0 }}><label style={lbl}>Email de factura</label>
               <input value={p.email_facturacion || ''} onChange={e => onCampo('email_facturacion', e.target.value)} style={inp} type="email" placeholder="facturas@..." /></div>
           </div>
+          </>)}
+          {sinRut && (
+            <div><label style={lbl}>Nombre y apellido {star}</label>
+              <input value={p.contacto || ''} onChange={e => onCampo('contacto', e.target.value)} style={{ ...inp, ...faltante(p.contacto) }} placeholder="Tu nombre" /></div>
+          )}
           <div><label style={lbl}>Dirección de entrega {star}</label>
             <input value={p.address || ''} onChange={e => { onCampo('address', e.target.value); if (fiscalIgual) onCampo('direccion_fiscal', e.target.value); }} style={{ ...inp, ...faltante(p.address) }} placeholder="Calle, número, esquina" /></div>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -2350,8 +2369,10 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
             <div style={{ flex: 1, minWidth: 0 }}><label style={lbl}>Zona</label>
               <input value={p.zona_entrega || ''} onChange={e => onCampo('zona_entrega', e.target.value)} style={inp} placeholder="Barrio / zona" /></div>
           </div>
+          {!sinRut && (
           <div><label style={lbl}>Persona de contacto {star}</label>
             <input value={p.contacto || ''} onChange={e => onCampo('contacto', e.target.value)} style={{ ...inp, ...faltante(p.contacto) }} placeholder="Quién recibe o hace los pedidos" /></div>
+          )}
           <div><label style={lbl}>Días que reciben mercadería</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {DIAS_SEMANA.map(([k, et]) => { const on = diasSel.includes(et); return (
@@ -2365,7 +2386,7 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
             <div style={{ flex: 1, minWidth: 0 }}><label style={lbl}>Hasta</label>
               <input value={p.horario_hasta || ''} onChange={e => onCampo('horario_hasta', e.target.value)} style={inp} type="time" /></div>
           </div>
-          {!verMas ? (
+          {!sinRut && (!verMas ? (
             <button onClick={() => setVerMas(true)} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: '#2563eb', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: SANS, padding: 0 }}>+ Datos de cobranza (opcional)</button>
           ) : (
             <div style={{ display: 'flex', gap: 10 }}>
@@ -2374,7 +2395,8 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir }) {
               <div style={{ flex: 1, minWidth: 0 }}><label style={lbl}>Email de pagos</label>
                 <input value={p.email_cobranza || ''} onChange={e => onCampo('email_cobranza', e.target.value)} style={inp} type="email" placeholder="Cobranzas" /></div>
             </div>
-          )}
+          ))}
+          </>)}
         </div>
       )}
     </div>
@@ -2429,7 +2451,21 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
       .catch(() => { if (vivo) setPerfil({}); });
     return () => { vivo = false; };
   }, [session, isDemo]);
-  const nucleoCompleto = !!(perfil && perfil.razon_social && perfil.rut && perfil.address && perfil.ciudad && perfil.contacto);
+  // Fase C — modo fiscal del comprador. Forzado por la config si la org vende a un
+  // solo tipo; en 'ambos' lo elige el comprador ("¿Tenés RUT?") y, si ya tiene datos,
+  // lo inferimos (RUT cargado = con RUT; mínimos sin RUT = consumo final). Es eje
+  // FISCAL: no toca el grupo/trato comercial (eso se otorga en la ficha).
+  const tipoClientes = brandCfg?.tipoClientes || 'con_rut';
+  const [modoElegido, setModoElegido] = useState(null);
+  const modoRut = tipoClientes === 'con_rut' ? 'si'
+    : tipoClientes === 'sin_rut' ? 'no'
+    : modoElegido ? modoElegido
+    : perfil?.rut ? 'si'
+    : (perfil && perfil.contacto && perfil.address && perfil.ciudad) ? 'no'
+    : null;
+  const nucleoCompleto = modoRut === 'no'
+    ? !!(perfil && perfil.contacto && perfil.address && perfil.ciudad)
+    : !!(perfil && perfil.razon_social && perfil.rut && perfil.address && perfil.ciudad && perfil.contacto);
   const datosIncompletos = !isDemo && !!session?.token && !nucleoCompleto;
   // Sólo BLOQUEAMOS a clientes nuevos (sin pedidos previos). Los establecidos ven
   // el formulario como opcional pero nunca se les bloquea el pedido.
@@ -3002,7 +3038,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
               eso ya no pasa; para un cliente ya completo (que no tocó nada) sigue
               oculto como antes. */}
           {!isDemo && session?.token && perfil !== null && (!nucleoCompleto || perfilDirty) && (
-            <DatosClienteBlock perfil={perfil} onCampo={setPerfilCampo} nucleoCompleto={nucleoCompleto} autoAbrir={!tienePedidos} />
+            <DatosClienteBlock perfil={perfil} onCampo={setPerfilCampo} nucleoCompleto={nucleoCompleto} autoAbrir={!tienePedidos} modoRut={modoRut} onElegirModo={setModoElegido} />
           )}
 
           {/* Envío: cómo recibir el pedido (genérico por-org; solo si hay métodos) */}

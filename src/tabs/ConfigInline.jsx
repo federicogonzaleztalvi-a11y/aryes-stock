@@ -921,6 +921,35 @@ function EnvioPanel({ brandCfg, setBrandCfg }) {
   );
 }
 
+// ── ¿A quién le vendés? (Fase C) ──────────────────────────────────────────
+// Interruptor del distribuidor: define qué datos le pide el portal a un comprador
+// NUEVO. 'con_rut' (default = lo de hoy) pide datos fiscales; 'sin_rut' pide lo
+// mínimo (consumo final); 'ambos' le pregunta al comprador si tiene RUT y ramifica.
+// Es eje FISCAL solamente: el grupo / trato comercial se sigue otorgando en la
+// ficha (principio acceso ≠ crédito). Se guarda en brandcfg.tipoClientes.
+function TipoClientesPanel({ brandCfg, setBrandCfg }) {
+  const persist = (val) => {
+    const updated = { ...(brandCfg || {}), tipoClientes: val };
+    setBrandCfg(updated);
+    db.upsert('app_config', { key: 'brandcfg', value: updated, org_id: getOrgId() }, 'key,org_id');
+  };
+  const card = { background: '#fff', border: '1px solid #e8e4de', borderRadius: 10, padding: '16px 20px', marginTop: 16 };
+  const inputStyle = { padding: '8px 11px', borderRadius: 6, border: '1px solid #e8e4de', fontSize: 14, background: '#fafaf7', color: '#1a1a18', cursor: 'pointer', maxWidth: 440 };
+  return (
+    <div style={card}>
+      <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>¿A quién le vendés?</div>
+      <div style={{ fontFamily: 'Inter,sans-serif', fontSize: 12, color: '#6a6a68', marginTop: 2, marginBottom: 12, maxWidth: 560 }}>
+        Define qué datos le pide el portal a un comprador nuevo. Si vendés a los dos, le preguntamos si tiene RUT y le pedimos sólo lo que corresponde (fiscales o mínimos). No cambia precios ni grupos: eso lo seguís manejando vos.
+      </div>
+      <select value={brandCfg?.tipoClientes || 'con_rut'} onChange={e => persist(e.target.value)} style={inputStyle}>
+        <option value="con_rut">Sólo a empresas (con RUT) — pide datos fiscales</option>
+        <option value="sin_rut">Sólo a consumidor final (sin RUT) — datos mínimos</option>
+        <option value="ambos">A los dos — le pregunto al comprador si tiene RUT</option>
+      </select>
+    </div>
+  );
+}
+
 // ── Grupos de cliente (Fase A) ────────────────────────────────────────────
 // Un grupo empaqueta los valores por defecto de un TIPO de cliente (ej:
 // Mayorista / Minorista). Hoy define: qué métodos de envío puede usar y una
@@ -2188,6 +2217,9 @@ export default function ConfigInline({
 
                 {/* Métodos de envío (reparto / retiro / agencia con flete) */}
                 <EnvioPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
+
+                {/* ¿A quién le vendés? (Fase C): eje fiscal del alta */}
+                <TipoClientesPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
 
                 {/* Grupos de cliente (Fase A): defaults por tipo de cliente */}
                 <GruposPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
