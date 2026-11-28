@@ -850,7 +850,7 @@ function EnvioPanel({ brandCfg, setBrandCfg }) {
                 onChange={e => setMetodo(i, { nombre: e.target.value })}
                 placeholder="Nombre (ej: DAC, Reparto propio…)"
                 style={{ ...inputStyle, flex: 1, minWidth: 160 }} />
-              <select value={m.tipo || 'agencia'} onChange={e => setMetodo(i, { tipo: e.target.value })} style={{ ...inputStyle, cursor: 'pointer' }}>
+              <select value={m.tipo === 'reparto' ? 'propio' : (m.tipo || 'agencia')} onChange={e => setMetodo(i, { tipo: e.target.value })} style={{ ...inputStyle, cursor: 'pointer' }}>
                 {tipos.map(t => <option key={t.k} value={t.k}>{t.l}</option>)}
               </select>
               <button type="button" onClick={() => delMetodo(i)}
@@ -877,7 +877,7 @@ function EnvioPanel({ brandCfg, setBrandCfg }) {
                 )}
               </div>
             )}
-            {m.tipo === 'propio' && (
+            {(m.tipo === 'propio' || m.tipo === 'reparto') && (
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingLeft: 2 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'Inter,sans-serif', fontSize: 13, color: '#4a4a48' }}>
                   <span>Monto mínimo de pedido:</span>

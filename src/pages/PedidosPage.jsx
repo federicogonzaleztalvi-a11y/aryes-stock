@@ -2310,6 +2310,11 @@ const DIAS_SEMANA = [['Lun','Lun'],['Mar','Mar'],['Mié','Mié'],['Jue','Jue'],[
 
 // Formulario de datos de facturación/entrega (self-service) dentro del checkout.
 // Núcleo obligatorio: razón social, RUT, dirección de entrega, ciudad y contacto.
+// Reparto a domicilio: acepta el valor nuevo ('propio') y el LEGADO ('reparto'),
+// que es el que tienen los métodos cargados antes de renombrar el tipo. Sin esto,
+// el reparto no pedía dirección ni aplicaba el mínimo para esos métodos viejos.
+const ES_REPARTO = (t) => t === 'propio' || t === 'reparto';
+
 function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut, onElegirModo }) {
   const [abierto, setAbierto] = useState(!!autoAbrir);
   const [verMas, setVerMas] = useState(false);
@@ -2520,7 +2525,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
     // Fase B — mínimo de reparto: si el método propio tiene mínimo, el carrito no
     // llega y su regla es 'oculta', no se ofrece (el cliente usa agencia/retiro).
     return base.filter(m => {
-      if (m.tipo !== 'propio') return true;
+      if (!ES_REPARTO(m.tipo)) return true;
       const min = Number(m.minimo) || 0;
       if (min <= 0 || (m.debajoMinimo || 'oculta') !== 'oculta') return true;
       return total >= min;
@@ -2533,12 +2538,12 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
     const all = Array.isArray(brandCfg?.envio?.metodos) ? brandCfg.envio.metodos : [];
     const permit = Array.isArray(session?.envioMetodos) ? session.envioMetodos : [];
     const base = permit.length ? all.filter(m => permit.includes(m.id)) : all;
-    const p = base.find(m => m && m.tipo === 'propio' && (Number(m.minimo) || 0) > 0 && (m.debajoMinimo || 'oculta') === 'oculta' && total < Number(m.minimo));
+    const p = base.find(m => m && ES_REPARTO(m.tipo) && (Number(m.minimo) || 0) > 0 && (m.debajoMinimo || 'oculta') === 'oculta' && total < Number(m.minimo));
     return p ? { nombre: p.nombre, falta: Number(p.minimo) - total, minimo: Number(p.minimo) } : null;
   }, [brandCfg?.envio, session?.envioMetodos, total]);
   const metodoSelEnvio = metodosEnvio.find(m => m.id === envioMetodoId) || null;
   const esAgenciaEnvio = metodoSelEnvio?.tipo === 'agencia';
-  const esPropioEnvio  = metodoSelEnvio?.tipo === 'propio';   // reparto a domicilio → necesita dirección
+  const esPropioEnvio  = ES_REPARTO(metodoSelEnvio?.tipo);    // reparto a domicilio → necesita dirección
   const esRetiroEnvio  = metodoSelEnvio?.tipo === 'retiro';   // retiro en depósito → sin dirección
   const pagaEnDestino  = esAgenciaEnvio && (metodoSelEnvio.cobro || 'factura') === 'destino';
   // Fase B — mínimo de reparto (método propio seleccionado). La regla 'oculta' ya
@@ -3101,7 +3106,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                               onChange={() => {
                                 setEnvioMetodoId(m.id);
                                 // Si el método no necesita más datos, colapsamos al toque.
-                                const needsInput = m.tipo === 'agencia' || (m.tipo === 'propio' && addresses.length > 1);
+                                const needsInput = m.tipo === 'agencia' || (ES_REPARTO(m.tipo) && addresses.length > 1);
                                 if (!needsInput) setEditandoEnvio(false);
                               }}
                               style={{ accentColor: G, cursor: 'pointer', flexShrink: 0 }} />
