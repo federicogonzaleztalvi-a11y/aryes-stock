@@ -936,6 +936,17 @@ function GruposPanel({ brandCfg, setBrandCfg }) {
   const metodosEnvio = Array.isArray(brandCfg?.envio?.metodos)
     ? brandCfg.envio.metodos.filter(m => m && m.id && String(m.nombre || '').trim()) : [];
 
+  // Listas de precio de la org (para que el grupo pueda apuntar a una). Opcional:
+  // si el grupo no elige lista, el cliente usa la suya propia o la general.
+  const [priceListas, setPriceListas] = React.useState([]);
+  React.useEffect(() => {
+    let vivo = true;
+    db.get('price_lists', `org_id=eq.${getOrgId()}&select=id,nombre,activa&order=nombre.asc`)
+      .then(d => { if (vivo && Array.isArray(d)) setPriceListas(d); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+
   const persist = (next) => {
     const updated = { ...(brandCfg || {}), gruposCliente: next };
     setBrandCfg(updated);
@@ -982,6 +993,13 @@ function GruposPanel({ brandCfg, setBrandCfg }) {
                 <option value="credito_30">Crédito 30 días</option>
                 <option value="credito_60">Crédito 60 días</option>
                 <option value="credito_90">Crédito 90 días</option>
+              </select>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'Inter,sans-serif', fontSize: 13, color: '#4a4a48', flexWrap: 'wrap' }}>
+              <span>Lista de precios del grupo:</span>
+              <select value={g.listaId || ''} onChange={e => setGrupo(i, { listaId: e.target.value || null })} style={{ ...inputStyle, cursor: 'pointer' }}>
+                <option value="">Sin lista propia (usa la del cliente / la general)</option>
+                {priceListas.filter(l => l.activa !== false).map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}
               </select>
             </label>
             {metodosEnvio.length > 0 && (

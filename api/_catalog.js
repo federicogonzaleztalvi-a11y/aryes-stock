@@ -224,7 +224,7 @@ export async function getCatalogoCliente({ org, clienteId = '' }) {
 
   if (clienteId) {
     const cliRes = await fetch(
-      `${SB_URL}/rest/v1/clients?id=eq.${clienteId}&select=id,lista_id,horario_desde,horario_hasta,portal_activo&limit=1`,
+      `${SB_URL}/rest/v1/clients?id=eq.${clienteId}&select=id,lista_id,grupo_id,horario_desde,horario_hasta,portal_activo&limit=1`,
       { headers }
     );
     if (cliRes.ok) {
@@ -232,8 +232,25 @@ export async function getCatalogoCliente({ org, clienteId = '' }) {
       horarioDesde = cliData?.[0]?.horario_desde || null;
       horarioHasta = cliData?.[0]?.horario_hasta || null;
       portalActivo = cliData?.[0]?.portal_activo !== false;
-      if (cliData?.[0]?.lista_id) {
-        listaId = cliData[0].lista_id;
+      // Lista efectiva (resolución cliente > grupo > org): la propia del cliente
+      // SIEMPRE gana; si no tiene y pertenece a un grupo con lista, hereda la del
+      // grupo. Gateado: sin lista propia Y sin lista en el grupo, queda null →
+      // precios base como hoy. Cero cambios para quien no usa grupos/listas.
+      let effLista = cliData?.[0]?.lista_id || null;
+      if (!effLista && cliData?.[0]?.grupo_id) {
+        try {
+          const cfgR = await fetch(
+            `${SB_URL}/rest/v1/app_config?key=eq.brandcfg&org_id=eq.${org}&select=value&limit=1`,
+            { headers }
+          );
+          const cfgD = cfgR.ok ? await cfgR.json() : null;
+          const grupos = cfgD?.[0]?.value?.gruposCliente;
+          const g = Array.isArray(grupos) ? grupos.find(x => x && x.id === cliData[0].grupo_id) : null;
+          if (g && g.listaId) effLista = g.listaId;
+        } catch { /* sin fallback: queda sin lista, como hoy */ }
+      }
+      if (effLista) {
+        listaId = effLista;
 
         const listRes = await fetch(
           `${SB_URL}/rest/v1/price_lists?id=eq.${listaId}&select=id,descuento,descuentos_categoria,habilitar_caja_cerrada&limit=1`,
