@@ -1805,6 +1805,18 @@ export default function ConfigInline({
     fontSize: 13, fontFamily: 'Inter,sans-serif', width: '100%', boxSizing: 'border-box',
   };
 
+  // Sub-navegación de Portal B2B (reorg): la pestaña es importante y tenía ~15
+  // secciones; las agrupamos en sub-pestañas ANIDADAS (sin ensuciar el panel de
+  // arriba). Cada tarjeta se muestra sólo si su grupo es el activo.
+  const [portalSub, setPortalSub] = React.useState('portal');
+  const PORTAL_SUBS = [
+    { id: 'portal',   l: 'El portal' },
+    { id: 'tienda',   l: 'Tienda' },
+    { id: 'envios',   l: 'Envíos' },
+    { id: 'clientes', l: 'Clientes' },
+    { id: 'avisos',   l: 'Avisos' },
+  ];
+
   return (
     <>
       <div className="au" style={{display:"grid",gap:24}}>
@@ -2097,7 +2109,17 @@ export default function ConfigInline({
                 Configurá el portal que ven tus clientes. Podés habilitar un catálogo de consulta o un portal completo con carrito de pedidos.
               </p>
 
+              <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:18,borderBottom:'1px solid #ececec',paddingBottom:14}}>
+                {PORTAL_SUBS.map(ps=>(
+                  <button key={ps.id} type="button" onClick={()=>setPortalSub(ps.id)} style={{
+                    fontFamily:'Inter,sans-serif',fontSize:13,fontWeight:600,padding:'7px 14px',cursor:'pointer',
+                    background:portalSub===ps.id?'#059669':'#fff',color:portalSub===ps.id?'#fff':'#6a6a68',
+                    borderRadius:8,border:portalSub===ps.id?'none':'1px solid #e8e4de'}}>{ps.l}</button>
+                ))}
+              </div>
+
               <div style={{display:'grid',gap:16}}>
+                {portalSub==='portal' && (<>
                 {/* Toggle: Catálogo público */}
                 <div style={{background:'#fff',border:'1px solid #e8e4de',borderRadius:10,padding:'16px 20px',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
                   <div>
@@ -2169,6 +2191,9 @@ export default function ConfigInline({
                     style={{width:'100%',padding:'8px 11px',borderRadius:6,border:'1px solid #e8e4de',fontSize:14,background:'#fafaf7',color:'#1a1a18'}}/>
                 </div>
 
+                </>)}
+
+                {portalSub==='tienda' && (<>
                 {/* Cómo mostrar los precios en el portal (total / por kg / ambos) */}
                 <div style={{background:'#fff',border:'1px solid #e8e4de',borderRadius:10,padding:'16px 20px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:16}}>
                   <div>
@@ -2189,6 +2214,9 @@ export default function ConfigInline({
                   </select>
                 </div>
 
+                </>)}
+
+                {portalSub==='envios' && (<>
                 {/* Pedido mínimo */}
                 <div style={{background:'#fff',border:'1px solid #e8e4de',borderRadius:10,padding:'16px 20px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:16}}>
                   <div>
@@ -2233,27 +2261,42 @@ export default function ConfigInline({
                   </div>
                 </div>
 
+                </>)}
+
+                {portalSub==='portal' && (<>
                 {/* Email de notificación de pedidos */}
                 <OrderNotifyEmailField orgId={brandCfg?.orgId||getOrgId()} />
 
                 {/* Control de inventario (flag no_controla_stock, self-service) */}
                 <StockControlCard />
 
+                </>)}
+
+                {portalSub==='tienda' && (<>
                 {/* Vidriera / Portada (Anuncio + Destacados, Palanca 2) */}
                 <VidrieraPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
 
+                </>)}
+
+                {portalSub==='envios' && (<>
                 {/* Días de entrega / Reparto (fecha estimada en el checkout) */}
                 <RepartoPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
 
                 {/* Métodos de envío (reparto / retiro / agencia con flete) */}
                 <EnvioPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
 
+                </>)}
+
+                {portalSub==='clientes' && (<>
                 {/* ¿A quién le vendés? (Fase C): eje fiscal del alta */}
                 <TipoClientesPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
 
                 {/* Grupos de cliente (Fase A): defaults por tipo de cliente */}
                 <GruposPanel brandCfg={brandCfg} setBrandCfg={setBrandCfg} />
 
+                </>)}
+
+                {portalSub==='avisos' && (<>
                 {/* Toggle: Recordatorio de carrito abandonado */}
                 <div style={{background:'#fff',border:'1px solid #e8e4de',borderRadius:10,padding:'16px 20px',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
                   <div>
@@ -2322,6 +2365,9 @@ export default function ConfigInline({
                   </label>
                 </div>
 
+                </>)}
+
+                {portalSub==='portal' && (<>
                 {/* URL del portal */}
                 <div style={{background:'#f7f6f3',border:'1px solid #e8e4de',borderRadius:10,padding:'16px 20px'}}>
                   <div style={{fontFamily:'Inter,sans-serif',fontSize:12,fontWeight:700,color:'#1a1a18',marginBottom:8}}>URL de tu portal</div>
@@ -2339,6 +2385,7 @@ export default function ConfigInline({
                   </div>
                   <div style={{fontFamily:'Inter,sans-serif',fontSize:11,color:'#9a9a98',marginTop:8}}>Compartí este link con tus clientes por WhatsApp o email</div>
                 </div>
+                </>)}
               </div>
             </div>
           )}
