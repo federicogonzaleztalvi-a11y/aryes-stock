@@ -16,7 +16,9 @@ function ModalFactura({ clientes, productos, prefill=null, onSave, onClose }) {
     ? COND_PAGO.find(c=>c.value===prefCliente.condPago)||COND_DEFAULT
     : COND_DEFAULT;
 
-  const [tipo,       setTipo]       = useState('e-Factura');
+  // Comprobante inteligente: sin RUT → e-Ticket (consumo final); con RUT → e-Factura.
+  // Default según el cliente preseleccionado; se puede cambiar a mano igual.
+  const [tipo,       setTipo]       = useState((prefCliente && !prefCliente.rut) ? 'e-Ticket' : 'e-Factura');
   const [moneda,     setMoneda]     = useState(brandCfg?.moneda || 'UYU');
   const [fecha,      setFecha]      = useState(today());
   const [fechaVenc,  setFechaVenc]  = useState(
@@ -33,6 +35,8 @@ function ModalFactura({ clientes, productos, prefill=null, onSave, onClose }) {
     const c = clientes.find(x=>x.id===id);
     if (!c) return;
     setClienteId(id); setClienteNombre(c.nombre); setClienteRut(c.rut||'');
+    // Al elegir cliente, ajustamos el tipo de comprobante a lo que corresponde.
+    setTipo(c.rut ? 'e-Factura' : 'e-Ticket');
     const cond = COND_PAGO.find(p=>p.value===c.condPago)||COND_PAGO[0];
     if (cond.dias > 0) setFechaVenc(addDays(today(), cond.dias));
     else setFechaVenc('');
