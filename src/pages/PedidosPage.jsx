@@ -668,12 +668,14 @@ function LeadForm({ brandName, onClose }) {
   const [loading,  setLoading]  = useState(false);
   const [err,      setErr]      = useState('');
   const [done,     setDone]     = useState(false);
+  const [tieneRut, setTieneRut] = useState(null);  // ¿Tenés RUT? Sí/No — eje fiscal del lead
 
   const submit = async () => {
     if (!nombre.trim())              { setErr('Ingresá tu nombre'); return; }
     if (tel.replace(/\D/g,'').length < 8) { setErr('Ingresá un WhatsApp válido'); return; }
     if (!comercio.trim())            { setErr('Ingresá el nombre de tu comercio'); return; }
     if (!ciudad.trim())              { setErr('Ingresá tu ciudad'); return; }
+    if (tieneRut === null)           { setErr('Decinos si tenés RUT'); return; }
     setLoading(true); setErr('');
     try {
       const r = await fetch(`${API}/api/lead`, {
@@ -684,6 +686,7 @@ function LeadForm({ brandName, onClose }) {
           tel: tel.replace(/\D/g,''),
           comercio: comercio.trim(),
           ciudad: ciudad.trim(),
+          tieneRut,
           ...getAttribution(),
         }),
       });
@@ -739,6 +742,17 @@ function LeadForm({ brandName, onClose }) {
             {field('WhatsApp', tel, setTel, { phone: true })}
             {field('Nombre del comercio', comercio, setComercio, { placeholder: 'Ej: Almacén Don José' })}
             {field('Ciudad', ciudad, setCiudad, { placeholder: 'Ej: Montevideo' })}
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ marginBottom: 6, fontSize: 12, color: '#6a6a68' }}>¿Tenés RUT?</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {[['Sí', true], ['No', false]].map(([l, v]) => (
+                  <button key={l} type="button" onClick={() => setTieneRut(v)} style={{
+                    flex: 1, padding: '11px 0', borderRadius: 10, cursor: 'pointer', fontSize: 14, fontWeight: 600, fontFamily: SANS,
+                    border: tieneRut === v ? `1.5px solid ${G}` : '1px solid #e0e0d8',
+                    background: tieneRut === v ? '#f0fdf4' : '#fff', color: tieneRut === v ? G : '#6a6a68' }}>{l}</button>
+                ))}
+              </div>
+            </div>
             <button onClick={submit} disabled={loading} style={{ width: '100%', padding: '11px 0',
               background: loading ? '#b0b0a8' : G, color: '#fff', border: 'none', borderRadius: 50,
               fontSize: 14, fontWeight: 500, cursor: loading ? 'not-allowed' : 'pointer', fontFamily: SANS, marginTop: 4 }}>

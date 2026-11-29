@@ -837,6 +837,7 @@ export default async function handler(req, res) {
     gclid:        clean(req.body?.gclid, 255) || null,
     referrer:     clean(req.body?.referrer, 255) || null,
     landing_url:  clean(req.body?.landing_url, 255) || null,
+    tiene_rut:    typeof req.body?.tieneRut === 'boolean' ? req.body.tieneRut : null,
     estado:       'nuevo',
   };
 
