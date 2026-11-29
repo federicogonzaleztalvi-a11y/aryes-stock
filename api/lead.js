@@ -656,6 +656,22 @@ export default async function handler(req, res) {
       const vendedor_id = clean(req.body?.vendedor_id, 120);
       if (vendedor_id) row.vendedor_id = vendedor_id;
 
+      // Pre-asignar el grupo según el RUT que declaró en "Pedí acceso" (si la org
+      // mapeó grupos). Mismo criterio que el auto-landing: con RUT → grupoConRut,
+      // sin RUT → grupoSinRut. Sólo si el lead declaró algo y hay mapeo; si no,
+      // queda sin grupo y el distribuidor lo asigna a mano.
+      if (typeof lead.tiene_rut === 'boolean') {
+        try {
+          const cfgR = await fetch(
+            `${SB_URL}/rest/v1/app_config?key=eq.brandcfg&org_id=eq.${encodeURIComponent(org)}&select=value&limit=1`,
+            { headers: svcHeaders() }
+          );
+          const cfg = cfgR.ok ? (await cfgR.json())?.[0]?.value : null;
+          const g = lead.tiene_rut ? cfg?.grupoConRut : cfg?.grupoSinRut;
+          if (g) row.grupo_id = g;
+        } catch { /* best-effort: queda sin grupo, se asigna a mano */ }
+      }
+
       const ins = await fetch(`${SB_URL}/rest/v1/clients`, {
         method: 'POST',
         headers: { ...svcHeaders(), Prefer: 'return=representation' },
