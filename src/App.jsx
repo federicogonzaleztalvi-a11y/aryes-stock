@@ -86,7 +86,7 @@ input[type=range]{accent-color:#059669;}
 .pz-md em{font-style:italic;}
 .pz-md table{border-collapse:collapse;width:100%;margin:6px 0;font-size:12px;}
 .pz-md th,.pz-md td{border:1px solid #e2e2de;padding:3px 6px;text-align:left;vertical-align:top;}
-.pz-md th:not(:first-child),.pz-md td:not(:first-child){white-space:nowrap;text-align:right;}
+.pz-md td:last-child,.pz-md th:last-child{white-space:nowrap;text-align:right;}
 .pz-md th{background:#efefec;font-weight:600;}
 .pz-md code{background:#eceae6;padding:1px 4px;border-radius:4px;font-size:11px;}
 `;
@@ -1428,6 +1428,8 @@ function _mdToHtml(text){
     }
     const h=ln.match(/^\s*(#{1,4})\s+(.*)$/);
     if(h){closeList();html+='<h4>'+_mdInline(h[2])+'</h4>';i++;continue;}
+    const bq=ln.match(/^\s*>\s?(.*)$/);
+    if(bq){closeList();html+='<div style="border-left:2px solid #d8d8d4;padding:2px 0 2px 8px;margin:4px 0;color:#55554f;">'+_mdInline(bq[1])+'</div>';i++;continue;}
     const li=ln.match(/^\s*[-*•]\s+(.*)$/);
     if(li){if(!listOpen){html+='<ul>';listOpen=true;}html+='<li>'+_mdInline(li[1])+'</li>';i++;continue;}
     if(ln.trim()==='---'){closeList();html+='<hr style="border:none;border-top:1px solid #e2e2de;margin:7px 0;"/>';i++;continue;}
