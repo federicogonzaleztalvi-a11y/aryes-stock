@@ -36,6 +36,15 @@ const MODOS = [
   { v: 'best_selling', label: 'Más vendidos' },
 ];
 
+// Ayuda en criollo: qué hace cada modo, para que el distribuidor lo entienda sin dudar.
+const MODO_HINT = {
+  alpha:        'Se ordenan solos de la A a la Z. Elegí “Manual” si querés ordenarlos vos a dedo.',
+  manual:       'En el orden que vos definís. Tocá “⠿ Ordenar a mano” para arrastrarlos.',
+  price_asc:    'Se ordenan solos: del más barato al más caro.',
+  price_desc:   'Se ordenan solos: del más caro al más barato.',
+  best_selling: 'Se ordenan solos: los más pedidos primero.',
+};
+
 // Panel de orden manual: arrastrar productos de UNA categoría. onReorder recibe el
 // array de ids ya ordenado.
 function ProductOrderPanel({ products, onReorder }) {
@@ -217,19 +226,24 @@ export default function OrdenPortalManager({ onClose }) {
                 {madres.map((madre) => {
                   const n = productsByCat.get(madre.key)?.length || 0;
                   return (
-                    <div key={madre.key} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#fafafa', border: '1px solid #eee', borderRadius: 9, padding: '10px 12px', flexWrap: 'wrap' }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1a1a18', flex: '1 1 160px', minWidth: 0 }}>{madre.nombre}</div>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: '#6a6a68', background: '#f0f0ee', borderRadius: 20, padding: '3px 10px', whiteSpace: 'nowrap' }}>{n} prod.</span>
-                      <select value={madre.sort_mode || 'alpha'} onChange={(e) => cambiarModo(madre, e.target.value)} disabled={busy === `mode-${madre.key}`}
-                        style={{ ...inpBase, fontSize: 12, padding: '6px 9px', cursor: 'pointer' }}>
-                        {MODOS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
-                      </select>
-                      {madre.sort_mode === 'manual' && n > 0 && (
-                        <button onClick={() => setOrdenando(madre.key)}
-                          style={{ padding: '6px 11px', background: '#ecfdf5', color: G, border: '1px solid #a7f3d0', borderRadius: 7, cursor: 'pointer', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap' }}>
-                          ⠿ Ordenar a mano ({n}) →
-                        </button>
-                      )}
+                    <div key={madre.key} style={{ background: '#fafafa', border: '1px solid #eee', borderRadius: 9, padding: '10px 12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1a1a18', flex: '1 1 160px', minWidth: 0 }}>{madre.nombre}</div>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: '#6a6a68', background: '#f0f0ee', borderRadius: 20, padding: '3px 10px', whiteSpace: 'nowrap' }}>{n} prod.</span>
+                        <select value={madre.sort_mode || 'alpha'} onChange={(e) => cambiarModo(madre, e.target.value)} disabled={busy === `mode-${madre.key}`}
+                          style={{ ...inpBase, fontSize: 12, padding: '6px 9px', cursor: 'pointer' }}>
+                          {MODOS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+                        </select>
+                        {madre.sort_mode === 'manual' && n > 0 && (
+                          <button onClick={() => setOrdenando(madre.key)}
+                            style={{ padding: '6px 11px', background: '#ecfdf5', color: G, border: '1px solid #a7f3d0', borderRadius: 7, cursor: 'pointer', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap' }}>
+                            ⠿ Ordenar a mano ({n}) →
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#9a9a98', marginTop: 7, lineHeight: 1.4 }}>
+                        {MODO_HINT[madre.sort_mode || 'alpha'] || MODO_HINT.alpha}
+                      </div>
                     </div>
                   );
                 })}
