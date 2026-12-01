@@ -107,7 +107,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const { messages, system, model, max_tokens } = req.body || {};
+  const { messages, system, model, max_tokens, tools } = req.body || {};
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'messages array required' });
   }
@@ -122,9 +122,11 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: model || 'claude-sonnet-4-6',
-        max_tokens: Math.min(max_tokens || 600, 1000), // cap at 1000
+        max_tokens: Math.min(max_tokens || 600, 1500), // cap
         system,
         messages,
+        // Tool-use del copiloto: si el front manda herramientas, se las pasamos al modelo.
+        ...(Array.isArray(tools) && tools.length ? { tools } : {}),
       }),
     });
 
