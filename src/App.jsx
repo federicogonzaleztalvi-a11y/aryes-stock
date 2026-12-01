@@ -76,6 +76,18 @@ input[type=range]{accent-color:#059669;}
 @keyframes smartToastIn{from{opacity:0;transform:translateX(12px);}to{opacity:1;transform:translateX(0);}}
 .au{animation:fadeUp .25s ease both;}
 .pdot{animation:pulseDot 1.8s ease infinite;}
+.pz-md{white-space:normal;}
+.pz-md p{margin:0 0 7px;}
+.pz-md p:last-child{margin-bottom:0;}
+.pz-md h3,.pz-md h4{font-size:12px;font-weight:700;margin:9px 0 4px;color:#1a1a18;}
+.pz-md ul{margin:4px 0 7px;padding-left:16px;}
+.pz-md li{margin:2px 0;}
+.pz-md strong{font-weight:700;}
+.pz-md em{font-style:italic;}
+.pz-md table{border-collapse:collapse;width:100%;margin:6px 0;font-size:12px;}
+.pz-md th,.pz-md td{border:1px solid #e2e2de;padding:3px 6px;text-align:left;vertical-align:top;}
+.pz-md th{background:#efefec;font-weight:600;}
+.pz-md code{background:#eceae6;padding:1px 4px;border-radius:4px;font-size:11px;}
 `;
 
 // →→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→→
@@ -1337,6 +1349,31 @@ function _runTool(name,input,data){
         .slice(0,lim);
       return {dias_umbral:dias,total:res.length,clientes:res};
     }
+    if(name==='rentabilidad'){
+      const por=input.por||'global';
+      const top=Math.min(Number(input.top)||15,50);
+      const costMap={};
+      (products||[]).forEach(function(p){const c=Number(p.unitCost||0);costMap[p.id]=c;costMap[p.name]=c;});
+      let vs=(ventas||[]).filter(function(v){return v.estado!=='cancelada';});
+      if(input.desde||input.hasta)vs=vs.filter(function(v){return _inRange(v.creadoEn,input.desde,input.hasta);});
+      const lineRev=function(it){return Number(it.cantidad||0)*Number(it.precioUnit||0);};
+      const lineCost=function(it){var c=Number(it.costoUnit||0);if(!c)c=Number(costMap[it.productoId]||costMap[it.nombre]||0);return c*Number(it.cantidad||0);};
+      if(por==='producto'||por==='cliente'){
+        const acc={};
+        vs.forEach(function(v){(v.items||[]).forEach(function(it){
+          const k=por==='cliente'?(v.clienteNombre||'?'):(it.nombre||'?');
+          if(!acc[k])acc[k]={ingreso:0,costo:0};
+          acc[k].ingreso+=lineRev(it);acc[k].costo+=lineCost(it);
+        });});
+        const detalle=Object.entries(acc).map(function(e){var m=e[1].ingreso-e[1].costo;return {clave:e[0],ingreso:Math.round(e[1].ingreso),margen:Math.round(m),margen_pct:e[1].ingreso?Math.round(m/e[1].ingreso*1000)/10:null};})
+          .sort(function(a,b){return b.margen-a.margen;}).slice(0,top);
+        return {agrupado_por:por,con_costo_cargado:(products||[]).some(function(p){return Number(p.unitCost||0)>0;}),detalle:detalle};
+      }
+      let ing=0,cos=0;
+      vs.forEach(function(v){(v.items||[]).forEach(function(it){ing+=lineRev(it);cos+=lineCost(it);});});
+      const m=ing-cos;
+      return {ingreso_total:Math.round(ing),costo_total:Math.round(cos),margen_total:Math.round(m),margen_pct:ing?Math.round(m/ing*1000)/10:null,aviso:cos===0?'No hay costos cargados en los productos, no se puede calcular el margen con precision.':undefined};
+    }
     return {error:'Herramienta desconocida: '+name};
   }catch(e){
     return {error:'Error ejecutando '+name+': '+(e&&e.message)};
@@ -1353,11 +1390,79 @@ function _toolDefs(role){
     productos_mas_vendidos:{name:'productos_mas_vendidos',description:'Ranking de productos mas vendidos en un rango de fechas, por cantidad o por importe.',input_schema:{type:'object',properties:{desde:{type:'string'},hasta:{type:'string'},por:{type:'string',enum:['cantidad','importe']},top:{type:'number'}}}},
     stock_estado:{name:'stock_estado',description:'Estado de inventario: filtrar productos en cero, bajo el minimo, o todos; con busqueda opcional por nombre/marca/categoria.',input_schema:{type:'object',properties:{filtro:{type:'string',enum:['cero','bajo_minimo','todos']},query:{type:'string'},limit:{type:'number'}}}},
     clientes_inactivos:{name:'clientes_inactivos',description:'Clientes que no compran hace mas de N dias (o nunca compraron), ordenados por dias sin comprar, con su deuda. Usar para detectar clientes que se enfriaron.',input_schema:{type:'object',properties:{dias:{type:'number'},limit:{type:'number'}}}},
+    rentabilidad:{name:'rentabilidad',description:'Rentabilidad y margenes: ingreso, costo y margen (en $ y en %). Agrupado global, por producto o por cliente, en un rango de fechas opcional. Usa el costo cargado de cada producto; si no hay costos, lo avisa. Usar para "que me deja mas plata", margenes, productos/clientes mas rentables.',input_schema:{type:'object',properties:{por:{type:'string',enum:['global','producto','cliente']},desde:{type:'string'},hasta:{type:'string'},top:{type:'number'}}}},
   };
   if(role==='vendedor')return [T.buscar_clientes,T.clientes_inactivos,T.ventas_resumen,T.productos_mas_vendidos,T.kpis_generales];
-  if(role==='contador')return [T.resumen_deuda,T.buscar_clientes,T.ventas_resumen,T.kpis_generales];
+  if(role==='contador')return [T.resumen_deuda,T.buscar_clientes,T.ventas_resumen,T.rentabilidad,T.kpis_generales];
   if(role==='operador')return [T.stock_estado,T.kpis_generales];
   return Object.values(T);
+}
+
+// Markdown mínimo → HTML para las respuestas del copiloto (negritas, títulos, listas, tablas).
+function _mdEscape(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function _mdInline(s){
+  return s
+    .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+    .replace(/`([^`]+)`/g,'<code>$1</code>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');
+}
+function _mdToHtml(text){
+  const lines=_mdEscape(text||'').split('\n');
+  let html='',i=0,listOpen=false;
+  const closeList=function(){if(listOpen){html+='</ul>';listOpen=false;}};
+  const parseRow=function(r){return r.replace(/^\s*\|/,'').replace(/\|\s*$/,'').split('|').map(function(c){return c.trim();});};
+  while(i<lines.length){
+    const ln=lines[i];
+    if(/^\s*\|.*\|\s*$/.test(ln) && i+1<lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i+1]) && lines[i+1].includes('-')){
+      closeList();
+      const head=parseRow(ln);
+      html+='<table><thead><tr>'+head.map(function(c){return '<th>'+_mdInline(c)+'</th>';}).join('')+'</tr></thead><tbody>';
+      i+=2;
+      while(i<lines.length && /^\s*\|.*\|\s*$/.test(lines[i])){
+        html+='<tr>'+parseRow(lines[i]).map(function(c){return '<td>'+_mdInline(c)+'</td>';}).join('')+'</tr>';
+        i++;
+      }
+      html+='</tbody></table>';
+      continue;
+    }
+    const h=ln.match(/^\s*(#{1,4})\s+(.*)$/);
+    if(h){closeList();html+='<h4>'+_mdInline(h[2])+'</h4>';i++;continue;}
+    const li=ln.match(/^\s*[-*•]\s+(.*)$/);
+    if(li){if(!listOpen){html+='<ul>';listOpen=true;}html+='<li>'+_mdInline(li[1])+'</li>';i++;continue;}
+    if(ln.trim()==='---'){closeList();html+='<hr style="border:none;border-top:1px solid #e2e2de;margin:7px 0;"/>';i++;continue;}
+    if(ln.trim()===''){closeList();i++;continue;}
+    closeList();
+    html+='<p>'+_mdInline(ln)+'</p>';
+    i++;
+  }
+  closeList();
+  return html;
+}
+
+// Briefing proactivo (cliente, sin LLM): qué atender hoy. Devuelve markdown o ''.
+function _briefing(role,data){
+  const {products,ventas,cfes,clientes}=data;
+  const bullets=[];
+  if(role==='admin'||role==='operador'){
+    const zero=(products||[]).filter(function(p){return Number(p.stock)===0;}).length;
+    const low=(products||[]).filter(function(p){return Number(p.stock)>0&&Number(p.stock)<=Number(p.minStock);}).length;
+    if(zero) bullets.push('**'+zero+'** producto'+(zero!==1?'s':'')+' en **cero**'+(low?' y '+low+' bajo el mínimo':''));
+    else if(low) bullets.push('**'+low+'** producto'+(low!==1?'s':'')+' bajo el mínimo');
+  }
+  if(role==='admin'||role==='contador'){
+    const venc=(cfes||[]).filter(function(f){return ['emitida','cobrado_parcial'].includes(f.status)&&f.fechaVenc&&new Date(f.fechaVenc)<new Date();});
+    const monto=venc.reduce(function(s,f){return s+Number(f.saldoPendiente||f.total||0);},0);
+    if(venc.length) bullets.push('**'+venc.length+'** factura'+(venc.length!==1?'s':'')+' **vencida'+(venc.length!==1?'s':'')+'** (≈ $'+Math.round(monto).toLocaleString('es-UY')+')');
+  }
+  if(role==='admin'||role==='vendedor'){
+    const ult={};
+    (ventas||[]).forEach(function(v){if(v.estado==='cancelada'||!v.clienteId)return;const d=v.creadoEn||'';if(!ult[v.clienteId]||d>ult[v.clienteId])ult[v.clienteId]=d;});
+    const now=Date.now();
+    const enfriados=(clientes||[]).filter(function(c){const u=ult[c.id];return u&&(now-new Date(u).getTime())/86400000>30;}).length;
+    if(enfriados) bullets.push('**'+enfriados+'** cliente'+(enfriados!==1?'s':'')+' sin comprar hace +30 días');
+  }
+  if(!bullets.length) return '';
+  return '**Para atender hoy:**\n'+bullets.map(function(b){return '- '+b;}).join('\n');
 }
 
 // ── generateExcel — genera y descarga un .xlsx desde el chat IA ──────────────
@@ -1386,7 +1491,8 @@ function generateExcel({titulo='Informe', columnas=[], filas=[]}) {
 
 function AIChatFloat({session,products,orders,movements,clientes,ventas,cfes,cobros,priceListas}){
   const [open,setOpen]=React.useState(false);
-  const [msgs,setMsgs]=React.useState([]);
+  const _chatKey='pazque-chat:'+(session?.email||'anon');
+  const [msgs,setMsgs]=React.useState(()=>{try{const s=localStorage.getItem(_chatKey);return s?JSON.parse(s):[];}catch{return [];}});
   const [input,setInput]=React.useState('');
   const [busy,setBusy]=React.useState(false);
   const [unread,setUnread]=React.useState(0);
@@ -1398,12 +1504,16 @@ function AIChatFloat({session,products,orders,movements,clientes,ventas,cfes,cob
 
   React.useEffect(()=>{if(open){setUnread(0);setTimeout(()=>inRef.current?.focus(),80);}}, [open]);
   React.useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'});},[msgs]);
+  // Persistir el historial (últimos 40 mensajes) para que no se pierda al cerrar/reabrir.
+  React.useEffect(()=>{try{localStorage.setItem(_chatKey,JSON.stringify(msgs.slice(-40)));}catch{/* storage lleno o bloqueado */}},[msgs,_chatKey]);
   React.useEffect(()=>{
     if(open&&msgs.length===0){const _u=JSON.parse(localStorage.getItem('aryes-users')||'[]');
     const _email=session?.email||'';const _uData=_u.find(u=>u.username===_email||u.username===_email.split('@')[0]||_email===u.username+'@'+_email.split('@')[1]);
     const uName=_uData?.name||(session?.email?.split('@')[0]||'').split('.').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ')||'';
     const uRole=_uData?.role||role||'operador';
-    setMsgs([{r:'a',t:'Hola '+uName+'! Soy Pazque AI, tu copiloto de negocio. '+(uRole==='vendedor'?'Puedo ayudarte con tu cartera de clientes, sus pedidos y tu rendimiento de ventas.':uRole==='contador'?'Puedo ayudarte con reportes financieros, deuda y análisis de rentabilidad.':uRole==='operador'?'Puedo ayudarte con stock, pedidos y operaciones del día.':'Preguntame lo que necesites — stock, ventas, clientes, deuda — o pedime que haga cambios y lo resolvemos juntos.')}]);}
+    const _greet='Hola '+uName+'! Soy Pazque AI, tu copiloto de negocio. '+(uRole==='vendedor'?'Puedo ayudarte con tu cartera de clientes, sus pedidos y tu rendimiento de ventas.':uRole==='contador'?'Puedo ayudarte con reportes financieros, deuda y análisis de rentabilidad.':uRole==='operador'?'Puedo ayudarte con stock, pedidos y operaciones del día.':'Preguntame lo que necesites — stock, ventas, clientes, deuda — o pedime que haga cambios y lo resolvemos juntos.');
+    const _brief=_briefing(uRole,{products,ventas,cfes,clientes});
+    setMsgs([{r:'a',t:_greet+(_brief?'\n\n'+_brief:'')}]);}
   // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: init greeting once per open, msgs.length read on purpose
   },[open]);
 
@@ -1573,7 +1683,9 @@ const S={
           {msgs.map((m,i)=>(
             <div key={i} style={{display:'flex',justifyContent:m.r==='u'?'flex-end':'flex-start',alignItems:'flex-end',gap:7}}>
               {m.r==='a'&&<div style={{width:24,height:24,borderRadius:7,background:'#f0f7ec',border:'0.5px solid #b8d9a8',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,marginBottom:1}}><ChatIcon size={14} stroke={G} strokeWidth={2.5}/></div>}
-              <div style={{maxWidth:'78%',padding:'10px 13px',borderRadius:m.r==='u'?'16px 16px 4px 16px':'4px 16px 16px 16px',background:m.r==='u'?G:'#f4f4f1',color:m.r==='u'?'#fff':'#1a1a18',fontSize:13,lineHeight:1.55,whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{m.t}</div>
+              <div style={{maxWidth:'82%',padding:'10px 13px',borderRadius:m.r==='u'?'16px 16px 4px 16px':'4px 16px 16px 16px',background:m.r==='u'?G:'#f4f4f1',color:m.r==='u'?'#fff':'#1a1a18',fontSize:13,lineHeight:1.55,whiteSpace:m.r==='u'?'pre-wrap':'normal',wordBreak:'break-word'}}>
+                {m.r==='a'?<div className="pz-md" dangerouslySetInnerHTML={{__html:_mdToHtml(m.t)}}/>:m.t}
+              </div>
             </div>
           ))}
           {busy&&<div style={{display:'flex',alignItems:'flex-end',gap:7}}>
