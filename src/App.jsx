@@ -1206,12 +1206,12 @@ function _buildCtx(role,products,suppliers,orders,movements,clientes,ventas,cfes
   var deudaTotal=cfesArr.filter(function(f){return['emitida','cobrado_parcial'].includes(f.status);}).reduce(function(s,f){return s+(f.saldoPendiente||f.total||0);},0);
   var vencidas=cfesArr.filter(function(f){return['emitida','cobrado_parcial'].includes(f.status)&&f.fechaVenc&&new Date(f.fechaVenc)<new Date();});
   var deudaPorCli={};cfesArr.filter(function(f){return['emitida','cobrado_parcial'].includes(f.status);}).forEach(function(f){var k=f.clienteNombre||'?';deudaPorCli[k]=(deudaPorCli[k]||0)+(f.saldoPendiente||f.total||0);});
-  var topDeudores=Object.entries(deudaPorCli).sort(function(a,b){return b[1]-a[1];}).slice(0,5).map(function(e){return{c:e[0],d:e[1]};});
+  var topDeudores=Object.entries(deudaPorCli).sort(function(a,b){return b[1]-a[1];}).slice(0,15).map(function(e){return{c:e[0],d:e[1]};});
   return{rol:'Admin',total_productos:(products||[]).length,en_cero:zero.length,bajo_minimo:low.length,proveedores:(suppliers||[]).length,
-    productos:(products||[]).map(function(p){return{n:p.nombre||p.name,m:p.marca,s:p.stock,min:p.minStock,p:p.precioVenta||p.precio,c:p.unitCost||0};}).slice(0,30),
+    productos:(products||[]).map(function(p){return{n:p.nombre||p.name,m:p.marca,s:p.stock,min:p.minStock,p:p.precioVenta||p.precio,c:p.unitCost||0};}).slice(0,400),
     criticos:zero.map(function(p){return p.nombre||p.name;}),
     ventas:{total:ventasArr.length,hoy:ventasHoy.length,hoy_monto:ventasHoy.reduce(function(s,v){return s+Number(v.total||0);},0),mes:ventasMes.length,mes_monto:ventasMes.reduce(function(s,v){return s+Number(v.total||0);},0),pendientes:ventasArr.filter(function(v){return v.estado==='pendiente';}).length,ultimas:ventasArr.slice(0,10).map(function(v){return{nro:v.nroVenta,cl:v.clienteNombre,t:v.total,e:v.estado};})},
-    clientes:{total:(clientes||[]).length,lista:(clientes||[]).map(function(c){return{id:c.id,n:c.nombre,tipo:c.tipo,vendedor:c.vendedorId||'',lista_id:c.listaId||''};}).slice(0,50)},listas_precios:(priceListas||[]).map(function(l){return{id:l.id,nombre:l.nombre};}),
+    clientes:(function(){var _cl=(clientes||[]).map(function(c){return{id:c.id,n:c.nombre,tipo:c.tipo,vendedor:c.vendedorId||'',lista_id:c.listaId||''};});return{total:_cl.length,mostrados:Math.min(_cl.length,500),lista:_cl.slice(0,500)};})(),listas_precios:(priceListas||[]).map(function(l){return{id:l.id,nombre:l.nombre};}),
     finanzas:{deuda_total:deudaTotal,facturas_vencidas:vencidas.length,monto_vencido:vencidas.reduce(function(s,f){return s+(f.saldoPendiente||f.total||0);},0),cobros_mes:(cobros||[]).filter(function(c){return(c.fecha||'').startsWith(mes);}).reduce(function(s,c){return s+Number(c.monto||0);},0),top_deudores:topDeudores},
     movimientos:(movements||[]).slice(0,15),pedidos:(orders||[]).filter(function(o){return o.estado==='pendiente';}).slice(0,10)};
 }();
@@ -1273,7 +1273,10 @@ function AIChatFloat({session,products,suppliers,orders,movements,clientes,venta
     const next=[...msgs,{r:'u',t:text}];
     setMsgs(next);setBusy(true);
     try{
-      const ctx=_buildCtx(role,products,suppliers,orders,movements,(clientes||[]).slice(0,50),(ventas||[]).slice(0,50),(cfes||[]).slice(0,30),(cobros||[]).slice(0,20),priceListas);
+      // Sin vendaje: el copiloto ve TODO el negocio. Los agregados (deuda, ventas,
+      // top deudores) se calculan sobre el total real; las listas crudas van compactas
+      // y acotadas dentro de _buildCtx para no inflar el prompt.
+      const ctx=_buildCtx(role,products,suppliers,orders,movements,(clientes||[]),(ventas||[]),(cfes||[]),(cobros||[]),priceListas);
       const _chatUsers = JSON.parse(localStorage.getItem('aryes-users')||'[]');
       const _ce=session?.email||'';
       const _cu=_chatUsers.find(u=>u.username===_ce||u.username===_ce.split('@')[0]||_ce===u.username+'@'+_ce.split('@')[1]);
