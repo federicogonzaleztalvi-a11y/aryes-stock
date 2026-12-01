@@ -112,7 +112,7 @@ export default async function handler(req, res) {
   try {
     // ── LIST ──────────────────────────────────────────────────────────────────
     if (req.method === 'GET' && (action === 'list' || !action)) {
-      const rows = await sbGet(`categories?select=id,nombre,parent_id,orden&org_id=eq.${enc(org)}&order=orden.asc,nombre.asc`);
+      const rows = await sbGet(`categories?select=id,nombre,parent_id,orden,sort_mode,product_order&org_id=eq.${enc(org)}&order=orden.asc,nombre.asc`);
       return res.status(200).json(Array.isArray(rows) ? rows : []);
     }
 
@@ -224,6 +224,41 @@ export default async function handler(req, res) {
         }
       }
       const rows = await sbGet(`categories?select=id,nombre,parent_id,orden&org_id=eq.${enc(org)}&order=orden.asc,nombre.asc`);
+      return res.status(200).json(Array.isArray(rows) ? rows : []);
+    }
+
+    // ── SET_SORT_MODE (cómo se ordenan los productos de una categoría madre) ────
+    // Payload: { nombre, sort_mode, product_order? }
+    // sort_mode ∈ {manual, alpha, price_asc, price_desc, best_selling}.
+    // Si pasa a 'manual' y manda product_order, se guarda el orden inicial (lo que
+    // el admin ve en ese momento) para que arrancar manual no reordene nada.
+    if (req.method === 'POST' && action === 'set_sort_mode') {
+      const nombre = norm(req.body?.nombre);
+      const sort_mode = norm(req.body?.sort_mode) || 'alpha';
+      const VALID = ['manual', 'alpha', 'price_asc', 'price_desc', 'best_selling'];
+      if (!nombre) return res.status(400).json({ error: 'nombre requerido' });
+      if (!VALID.includes(sort_mode)) return res.status(400).json({ error: 'sort_mode inválido' });
+      const id = await ensureMadre(org, nombre);
+      if (!id) return res.status(500).json({ error: 'No se pudo resolver la categoría' });
+      const patch = { sort_mode };
+      if (sort_mode === 'manual' && Array.isArray(req.body?.product_order)) {
+        patch.product_order = req.body.product_order.filter((x) => typeof x === 'string');
+      }
+      await sbPatch('categories', `id=eq.${enc(id)}&org_id=eq.${enc(org)}`, patch);
+      const rows = await sbGet(`categories?select=id,nombre,parent_id,orden,sort_mode,product_order&org_id=eq.${enc(org)}&order=orden.asc,nombre.asc`);
+      return res.status(200).json(Array.isArray(rows) ? rows : []);
+    }
+
+    // ── REORDER_PRODUCTS (orden manual de los productos de una categoría) ───────
+    // Payload: { nombre, product_order: [uuid, ...] }. Fuerza sort_mode='manual'.
+    if (req.method === 'POST' && action === 'reorder_products') {
+      const nombre = norm(req.body?.nombre);
+      const order = Array.isArray(req.body?.product_order) ? req.body.product_order.filter((x) => typeof x === 'string') : null;
+      if (!nombre || !order) return res.status(400).json({ error: 'nombre y product_order requeridos' });
+      const id = await ensureMadre(org, nombre);
+      if (!id) return res.status(500).json({ error: 'No se pudo resolver la categoría' });
+      await sbPatch('categories', `id=eq.${enc(id)}&org_id=eq.${enc(org)}`, { sort_mode: 'manual', product_order: order });
+      const rows = await sbGet(`categories?select=id,nombre,parent_id,orden,sort_mode,product_order&org_id=eq.${enc(org)}&order=orden.asc,nombre.asc`);
       return res.status(200).json(Array.isArray(rows) ? rows : []);
     }
 

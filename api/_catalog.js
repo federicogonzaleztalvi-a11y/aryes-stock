@@ -169,7 +169,7 @@ export async function getCatalogoCliente({ org, clienteId = '' }) {
   // Taxonomía de categorías (madre + subcategorías). Es opt-in: si la tabla no
   // existe todavía o está vacía, el catálogo cae al comportamiento viejo (las
   // categorías se derivan de los productos).
-  const catQuery = `select=id,nombre,parent_id,orden&org_id=eq.${org}&order=orden.asc`;
+  const catQuery = `select=id,nombre,parent_id,orden,sort_mode,product_order&org_id=eq.${org}&order=orden.asc`;
 
   const promises = [
     fetch(`${SB_URL}/rest/v1/products?${prodQuery}`, { headers }),
@@ -410,6 +410,75 @@ export async function getCatalogoCliente({ org, clienteId = '' }) {
   // alfabéticamente. `categorias` queda como array de strings para no romper a los
   // clientes viejos; `categoriasArbol` es la versión con orden + subcategorías.
   const catRows = catRes && catRes.ok ? await catRes.json().catch(() => []) : [];
+
+  // ── 3b. Orden de productos por categoría (estilo Shopify) ──────────────────
+  // Cada categoría madre define cómo se ordenan SUS productos en el portal:
+  // manual (a dedo), alfabético (default), precio ↑/↓, o más vendidos. El orden
+  // resultante es el orden "natural" del array `items`, que el portal muestra como
+  // "Relevancia" (su default); el cliente puede reordenar con su propio selector.
+  // Categorías sin fila (derivadas de productos) → alfabético, como antes.
+  {
+    const normc = (s) => String(s || '').trim().toLowerCase();
+    const madreCfg = new Map(); // normNombre → { orden, mode, manual:Map(uuid→idx) }
+    let needsBest = false;
+    for (const c of (catRows || [])) {
+      if (c.parent_id != null) continue;
+      const mode = c.sort_mode || 'alpha';
+      if (mode === 'best_selling') needsBest = true;
+      const manual = new Map();
+      if (mode === 'manual' && Array.isArray(c.product_order)) {
+        c.product_order.forEach((uuid, idx) => manual.set(uuid, idx));
+      }
+      madreCfg.set(normc(c.nombre), { orden: c.orden != null ? c.orden : 9999, mode, manual });
+    }
+    // Ranking de "más vendidos": frecuencia de pedidos (mismo criterio que "Volver
+    // a pedir"). Sólo se calcula si alguna categoría lo usa — evita IO de más.
+    let salesRank = null;
+    if (needsBest) {
+      salesRank = new Map(); // uuid → nº de líneas de pedido que lo incluyen
+      try {
+        const tally = (arr) => {
+          for (const o of (arr || [])) {
+            for (const it of (o.items || [])) {
+              const id = it.productoId || it.productId || it.id || it.product_id || it.uuid;
+              if (id) salesRank.set(id, (salesRank.get(id) || 0) + 1);
+            }
+          }
+        };
+        const [vRes, bRes] = await Promise.all([
+          fetch(`${SB_URL}/rest/v1/ventas?select=items&org_id=eq.${org}&estado=neq.cancelada&limit=500`, { headers }),
+          fetch(`${SB_URL}/rest/v1/b2b_orders?select=items&org_id=eq.${org}&estado=neq.cancelada&limit=500`, { headers }),
+        ]);
+        if (vRes.ok) tally(await vRes.json().catch(() => []));
+        if (bRes.ok) tally(await bRes.json().catch(() => []));
+      } catch { salesRank = null; }
+    }
+    const DEFAULT = { orden: 9999, mode: 'alpha', manual: new Map() };
+    const cfgOf = (it) => madreCfg.get(normc(it.categoria)) || DEFAULT;
+    const byName = (a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
+    items.sort((a, b) => {
+      const ca = cfgOf(a), cb = cfgOf(b);
+      // 1) por el orden de la categoría madre (el que fija el admin arrastrando)
+      if (ca.orden !== cb.orden) return ca.orden - cb.orden;
+      const na = normc(a.categoria), nb = normc(b.categoria);
+      if (na !== nb) return na.localeCompare(nb, 'es');
+      // 2) dentro de la categoría, según el modo elegido
+      const mode = ca.mode;
+      if (mode === 'manual') {
+        const ra = ca.manual.has(a.id) ? ca.manual.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const rb = ca.manual.has(b.id) ? ca.manual.get(b.id) : Number.MAX_SAFE_INTEGER;
+        return ra !== rb ? ra - rb : byName(a, b);
+      }
+      if (mode === 'price_asc')  return (Number(a.precio) || 0) - (Number(b.precio) || 0) || byName(a, b);
+      if (mode === 'price_desc') return (Number(b.precio) || 0) - (Number(a.precio) || 0) || byName(a, b);
+      if (mode === 'best_selling' && salesRank) {
+        const sa = salesRank.get(a.id) || 0, sb = salesRank.get(b.id) || 0;
+        return sb !== sa ? sb - sa : byName(a, b);
+      }
+      return byName(a, b); // alpha (default)
+    });
+  }
+
   let categorias, categoriasArbol;
   if (Array.isArray(catRows) && catRows.length > 0) {
     // Normalizamos (trim+minúsculas) para colapsar duplicados por espacios o

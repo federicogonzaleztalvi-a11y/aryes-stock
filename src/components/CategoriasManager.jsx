@@ -1,12 +1,67 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useConfirm } from './ConfirmDialog.jsx';
+import { getOrgId } from '../lib/constants.js';
 
 const G = '#059669';
 const SANS = 'Inter,system-ui,sans-serif';
 
 const catOf = (p) => String(p.category || p.categoria || '').trim();
 const subOf = (p) => String(p.subcategoria || '').trim();
+
+// Modos de orden de los productos dentro de una categoría (estilo Shopify).
+const MODOS = [
+  { v: 'alpha',        label: 'Alfabético (A → Z)' },
+  { v: 'manual',       label: 'Manual (a tu gusto)' },
+  { v: 'price_asc',    label: 'Precio: menor a mayor' },
+  { v: 'price_desc',   label: 'Precio: mayor a menor' },
+  { v: 'best_selling', label: 'Más vendidos' },
+];
+
+// Panel de orden manual: arrastrar productos de UNA categoría. Aislado para que su
+// drag no se cruce con el de categorías. onReorder recibe el array de ids ya ordenado.
+function ProductOrderPanel({ products, onReorder }) {
+  const [order, setOrder] = useState(products);
+  const orderRef = useRef(products);
+  const idsKey = products.map((p) => p.id).join(',');
+  // Resync sólo si cambia el CONJUNTO de productos (alta/baja), no al reordenar.
+  useEffect(() => { setOrder(products); orderRef.current = products; }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { orderRef.current = order; }, [order]);
+
+  const drag = useRef(null);
+  const [dragId, setDragId] = useState(null);
+  const refs = useRef([]);
+  const targetIdx = (y) => {
+    const els = refs.current; let t = order.length - 1;
+    for (let j = 0; j < order.length; j++) { const el = els[j]; if (!el) continue; const r = el.getBoundingClientRect(); if (y < r.top + r.height / 2) { t = j; break; } }
+    return t;
+  };
+  const down = (p) => (e) => { e.preventDefault(); drag.current = p.id; setDragId(p.id); try { e.target.setPointerCapture(e.pointerId); } catch { /* noop */ } };
+  const move = (e) => {
+    if (!drag.current) return;
+    const t = targetIdx(e.clientY);
+    setOrder((o) => { const cur = o.findIndex((x) => x.id === drag.current); if (cur < 0 || t === cur) return o; const n = [...o]; const [mv] = n.splice(cur, 1); n.splice(t, 0, mv); return n; });
+  };
+  const up = (e) => { try { e.target.releasePointerCapture(e.pointerId); } catch { /* noop */ } if (!drag.current) return; drag.current = null; setDragId(null); onReorder(orderRef.current.map((p) => p.id)); };
+
+  const handle = (on) => ({ border: '1px solid #e2e2de', background: '#f5f5f0', color: '#9a9a98', borderRadius: 6, width: 24, height: 28, cursor: on ? 'grabbing' : 'grab', fontSize: 13, padding: 0, flexShrink: 0, touchAction: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' });
+  return (
+    <div style={{ marginTop: 8, display: 'grid', gap: 5, background: '#fafafa', border: '1px solid #eee', borderRadius: 8, padding: 9 }}>
+      <div style={{ fontSize: 11, color: '#9a9a98', marginBottom: 2 }}>Arrastrá el ⠿ para ordenar. Así los ve el cliente, de arriba hacia abajo.</div>
+      {order.map((p, i) => (
+        <div key={p.id} ref={(el) => { refs.current[i] = el; }}
+          style={{ display: 'flex', alignItems: 'center', gap: 8, background: dragId === p.id ? '#ecfdf5' : '#fff', border: `1px solid ${dragId === p.id ? '#a7f3d0' : '#eee'}`, borderRadius: 7, padding: '5px 8px', opacity: dragId === p.id ? 0.9 : 1 }}>
+          <button onPointerDown={down(p)} onPointerMove={move} onPointerUp={up} title="Arrastrar" style={handle(dragId === p.id)}>⠿</button>
+          {p.imagen_url
+            ? <img src={p.imagen_url} alt="" style={{ width: 28, height: 28, borderRadius: 5, objectFit: 'cover', border: '1px solid #e2e2de', flexShrink: 0 }} />
+            : <div style={{ width: 28, height: 28, borderRadius: 5, background: '#f0f0ee', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 12, color: '#c0c0bc' }}>📦</div>}
+          <span style={{ fontSize: 12.5, color: '#1a1a18', flex: 1, lineHeight: 1.3 }}>{p.name || p.nombre}</span>
+          <span style={{ fontSize: 10, fontWeight: 700, color: '#c0c0bc', width: 20, textAlign: 'right' }}>{i + 1}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function getToken() {
   try { return JSON.parse(localStorage.getItem('aryes-session') || 'null')?.access_token || ''; }
@@ -45,6 +100,7 @@ export default function CategoriasManager({ onClose }) {
   const [msg, setMsg] = useState(null);
   const [nuevaCat, setNuevaCat] = useState('');
   const [nuevaSub, setNuevaSub] = useState({});
+  const [ordenandoProd, setOrdenandoProd] = useState(null); // key de la madre cuyo panel de orden manual está abierto
 
   const flash = (text, type = 'ok') => { setMsg({ text, type }); setTimeout(() => setMsg(null), 3500); };
 
@@ -70,12 +126,12 @@ export default function CategoriasManager({ onClose }) {
   const arbol = useMemo(() => {
     const madres = new Map();
     (cats || []).filter((c) => !c.parent_id).forEach((c) => {
-      madres.set(c.nombre.toLowerCase(), { key: c.nombre.toLowerCase(), nombre: c.nombre, orden: c.orden ?? 0, _virtual: false, _subs: new Map() });
+      madres.set(c.nombre.toLowerCase(), { key: c.nombre.toLowerCase(), nombre: c.nombre, orden: c.orden ?? 0, sort_mode: c.sort_mode || 'alpha', product_order: Array.isArray(c.product_order) ? c.product_order : null, _virtual: false, _subs: new Map() });
     });
     (products || []).forEach((p) => {
       const c = catOf(p); if (!c) return;
       const k = c.toLowerCase();
-      if (!madres.has(k)) madres.set(k, { key: k, nombre: c, orden: 9990 + madres.size, _virtual: true, _subs: new Map() });
+      if (!madres.has(k)) madres.set(k, { key: k, nombre: c, orden: 9990 + madres.size, sort_mode: 'alpha', product_order: null, _virtual: true, _subs: new Map() });
     });
     const madreById = new Map();
     (cats || []).filter((c) => !c.parent_id).forEach((c) => { const m = madres.get(c.nombre.toLowerCase()); if (m) madreById.set(c.id, m); });
@@ -91,7 +147,7 @@ export default function CategoriasManager({ onClose }) {
     });
     return [...madres.values()]
       .sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'))
-      .map((m) => ({ key: m.key, nombre: m.nombre, _virtual: m._virtual, subs: [...m._subs.values()].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es')) }));
+      .map((m) => ({ key: m.key, nombre: m.nombre, _virtual: m._virtual, sort_mode: m.sort_mode, product_order: m.product_order, subs: [...m._subs.values()].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es')) }));
   }, [cats, products]);
 
   // Sincronizar árbol → tree, salvo mientras se arrastra (para no pisar el drag).
@@ -101,6 +157,49 @@ export default function CategoriasManager({ onClose }) {
   useEffect(() => { if (!dragging.current) setTree(arbol); }, [arbol]);
 
   const sinCategoria = useMemo(() => (products || []).filter((p) => !catOf(p)).length, [products]);
+
+  // Productos agrupados por categoría madre (para el panel de orden manual).
+  const productsByCat = useMemo(() => {
+    const m = new Map();
+    (products || []).forEach((p) => { const c = catOf(p); if (!c) return; const k = c.toLowerCase(); if (!m.has(k)) m.set(k, []); m.get(k).push(p); });
+    return m;
+  }, [products]);
+
+  // Lista de productos de una categoría en el orden en que la vería el cliente:
+  // manual = según product_order (los que falten, al final por nombre); resto = por nombre.
+  const orderedProductsOf = useCallback((madre) => {
+    const list = productsByCat.get(madre.key) || [];
+    const byName = (a, b) => String(a.name || a.nombre || '').localeCompare(String(b.name || b.nombre || ''), 'es');
+    if (madre.sort_mode === 'manual' && Array.isArray(madre.product_order)) {
+      const idx = new Map(madre.product_order.map((id, i) => [id, i]));
+      return [...list].sort((a, b) => {
+        const ra = idx.has(a.id) ? idx.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const rb = idx.has(b.id) ? idx.get(b.id) : Number.MAX_SAFE_INTEGER;
+        return ra !== rb ? ra - rb : byName(a, b);
+      });
+    }
+    return [...list].sort(byName);
+  }, [productsByCat]);
+
+  // Cambiar el modo de orden de una categoría. Al pasar a manual, mandamos el orden
+  // actual como punto de partida (así no se reordena nada de golpe).
+  const cambiarModo = async (madre, mode) => {
+    setBusy(`mode-${madre.key}`);
+    const body = { nombre: madre.nombre, sort_mode: mode };
+    if (mode === 'manual') body.product_order = orderedProductsOf(madre).map((p) => p.id);
+    try {
+      const rows = await apiCat('set_sort_mode', 'POST', body);
+      setCats(Array.isArray(rows) ? rows : (c) => c);
+      setOrdenandoProd(mode === 'manual' ? madre.key : null);
+      flash(mode === 'manual' ? '✓ Modo manual — arrastrá para ordenar' : '✓ Orden actualizado');
+    } catch (e) { flash(e.message || 'No se pudo cambiar el orden.', 'err'); }
+    finally { setBusy(''); }
+  };
+
+  const guardarOrdenProd = async (madre, ids) => {
+    try { const rows = await apiCat('reorder_products', 'POST', { nombre: madre.nombre, product_order: ids }); setCats(Array.isArray(rows) ? rows : (c) => c); }
+    catch (e) { flash(e.message || 'No se pudo guardar el orden.', 'err'); await cargar(); }
+  };
 
   const editKey = (cat, parentNombre) => (parentNombre ? `s:${parentNombre.toLowerCase()}:${cat.key}` : `m:${cat.key}`);
 
@@ -255,10 +354,17 @@ export default function CategoriasManager({ onClose }) {
             <div>
               <h2 style={{ fontFamily: 'Playfair Display,serif', fontSize: 22, margin: 0, color: '#1a1a18' }}>Categorías</h2>
               <p style={{ fontSize: 12.5, color: '#6a6a68', margin: '6px 0 0', lineHeight: 1.5 }}>
-                Creá categorías y subcategorías a tu gusto. Arrastrá el <span style={{ fontWeight: 700 }}>⠿</span> para ordenarlas — así se ven en el portal de tus clientes.
+                Arrastrá el <span style={{ fontWeight: 700 }}>⠿</span> para ordenar las categorías, y elegí cómo se ordenan los productos dentro de cada una (manual, alfabético, por precio o más vendidos). Así se ve el portal de tus clientes.
               </p>
             </div>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: '#9a9a98', lineHeight: 1 }}>×</button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+              <a href={`/pedidos?org=${encodeURIComponent(getOrgId())}`} target="_blank" rel="noopener noreferrer"
+                title="Abrí el portal tal cual lo ve tu cliente"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 13px', background: '#ecfdf5', color: G, border: '1px solid #a7f3d0', borderRadius: 8, fontSize: 12.5, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                👁 Ver como cliente
+              </a>
+              <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: '#9a9a98', lineHeight: 1 }}>×</button>
+            </div>
           </div>
         </div>
 
@@ -291,6 +397,25 @@ export default function CategoriasManager({ onClose }) {
               {tree.map((madre, i) => (
                 <div key={madre.key} ref={(el) => { madreRefs.current[i] = el; }}>
                   {filaCat(madre, true, '', onMadreDown(madre), onMadreMove)}
+                  {/* Orden de los productos de esta categoría (estilo Shopify) */}
+                  <div style={{ marginLeft: 22, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11.5, color: '#6a6a68', fontWeight: 600 }}>Orden de productos:</span>
+                    <select value={madre.sort_mode || 'alpha'} onChange={(e) => cambiarModo(madre, e.target.value)} disabled={busy === `mode-${madre.key}`}
+                      style={{ ...inpBase, fontSize: 12, padding: '6px 9px', cursor: 'pointer' }}>
+                      {MODOS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+                    </select>
+                    {madre.sort_mode === 'manual' && (productsByCat.get(madre.key)?.length || 0) > 0 && (
+                      <button onClick={() => setOrdenandoProd(ordenandoProd === madre.key ? null : madre.key)}
+                        style={{ padding: '6px 11px', background: ordenandoProd === madre.key ? G : '#ecfdf5', color: ordenandoProd === madre.key ? '#fff' : G, border: `1px solid ${ordenandoProd === madre.key ? G : '#a7f3d0'}`, borderRadius: 7, cursor: 'pointer', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap' }}>
+                        {ordenandoProd === madre.key ? 'Listo' : `⠿ Ordenar (${productsByCat.get(madre.key)?.length || 0})`}
+                      </button>
+                    )}
+                  </div>
+                  {madre.sort_mode === 'manual' && ordenandoProd === madre.key && (
+                    <div style={{ marginLeft: 22 }}>
+                      <ProductOrderPanel products={orderedProductsOf(madre)} onReorder={(ids) => guardarOrdenProd(madre, ids)} />
+                    </div>
+                  )}
                   {/* Subcategorías */}
                   <div style={{ marginLeft: 22, marginTop: 6, display: 'grid', gap: 6, borderLeft: '2px solid #f0f0ee', paddingLeft: 12 }}>
                     {madre.subs.map((sub, j) => (
