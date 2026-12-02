@@ -13,6 +13,7 @@ const OnboardingWizard = lazyWithRetry(() => import('./tabs/OnboardingWizard.jsx
 const CatalogoPage     = lazyWithRetry(() => import('./pages/CatalogoPage.jsx'));
 const PedidosPage      = lazyWithRetry(() => import('./pages/PedidosPage.jsx'));
 const VendedorPage     = lazyWithRetry(() => import('./pages/VendedorPage.jsx'));
+const AsistentePage    = lazyWithRetry(() => import('./pages/AsistentePage.jsx'));
 const RegisterPage     = lazyWithRetry(() => import('./pages/RegisterPage.jsx'));
 const LandingPage      = lazyWithRetry(() => import('./pages/LandingPage.jsx'));
 const UpgradePage      = lazyWithRetry(() => import('./pages/UpgradePage.jsx'));
@@ -448,6 +449,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/pedidos" element={<PedidosPage />} />
           {/* Portal del vendedor — login con usuario interno, pasa pedidos por sus clientes */}
           <Route path="/vendedor" element={<VendedorPage />} />
+          {/* Asistente móvil del dueño — "Pazque en el bolsillo" (home server-fed + chat /api/copilot) */}
+          <Route path="/asistente" element={<AsistentePage />} />
           {/* Driver mobile view — no auth required, reads from Supabase directly */}
           <Route path="/driver" element={<DriverView />} />
           {/* Public client delivery tracking — no auth */}

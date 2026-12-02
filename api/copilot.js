@@ -254,10 +254,40 @@ async function anthropic(system, messages, tools){
   return r.json();
 }
 
+// ── GET: resumen para la home del asistente móvil (briefing + conteos) ──────────
+// No usa IA: es lógica/SQL pura (barato). Para la PWA del dueño.
+async function handleHome(req, res){
+  const ctx = await resolveUser(req);
+  if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    const cache = makeCache(ctx);
+    const [clients, ventas, products, invoices] = await Promise.all([cache.clients(), cache.ventas(), cache.products(), cache.invoices()]);
+    const mes = new Date().toISOString().slice(0, 7), now = Date.now();
+    const zero = products.filter(p => Number(p.stock) === 0).length;
+    const low = products.filter(p => Number(p.stock) > 0 && Number(p.stock) <= Number(p.min_stock)).length;
+    const venc = invoices.filter(f => DEUDA.includes(f.status) && f.fecha_venc && new Date(f.fecha_venc) < new Date());
+    const vencMonto = venc.reduce((s, f) => s + saldo(f), 0);
+    const uM = ultimaCompra(ventas);
+    let activos = 0, frios = 0;
+    clients.forEach(c => { const u = uM[c.id]; if (!u) { frios++; return; } (Math.floor((now - new Date(u).getTime()) / 86400000) > 30) ? frios++ : activos++; });
+    const ventasMes = ventas.filter(v => v.estado !== 'cancelada' && (v.creado_en || '').startsWith(mes)).reduce((s, v) => s + Number(v.total || 0), 0);
+    const briefing = [];
+    if (zero || low) briefing.push({ tono: 'warn', texto: zero ? (zero + ' producto' + (zero !== 1 ? 's' : '') + ' en cero' + (low ? ' · ' + low + ' bajo mínimo' : '')) : (low + ' producto' + (low !== 1 ? 's' : '') + ' bajo el mínimo') });
+    if (venc.length) briefing.push({ tono: 'alert', texto: venc.length + ' factura' + (venc.length !== 1 ? 's' : '') + ' vencida' + (venc.length !== 1 ? 's' : '') + ' · $' + Math.round(vencMonto).toLocaleString('es-UY') });
+    if (frios) briefing.push({ tono: 'warn', texto: frios + ' cliente' + (frios !== 1 ? 's' : '') + ' sin comprar hace +30 días' });
+    const nombre = (ctx.name || ctx.email.split('@')[0]).split(' ')[0];
+    return res.status(200).json({ nombre, role: ctx.role, briefing, lentes: {
+      clientes_total: clients.length, clientes_activos: activos, clientes_frios: frios,
+      stock_critico: zero + low, deuda_vencida_monto: Math.round(vencMonto), deuda_vencida_cant: venc.length,
+      ventas_mes: Math.round(ventasMes) } });
+  } catch (e) { console.error('[copilot:home]', e.message); return res.status(500).json({ error: e.message }); }
+}
+
 // ── Handler ─────────────────────────────────────────────────────────────────────
 export default async function handler(req, res){
   await setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method === 'GET') return handleHome(req, res);
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI assistant not configured' });
 
