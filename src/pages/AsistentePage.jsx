@@ -112,22 +112,22 @@ function Login({ onLogin }) {
 // Lentes por ROL: cada quien ve sus accesos. El dueño ve todo; el vendedor su
 // cartera + pasar pedido; el contador cobranzas; el operador stock/depósito.
 function lentesFor(role, L, fmt) {
-  const cob = { k: 'cobranzas', view: 'cobranzas', icon: 'cash', label: 'Cobranzas', q: '¿Quiénes me deben y cuánto es mi deuda vencida?', sub: L.deuda_vencida_cant ? fmt(L.deuda_vencida_monto) + ' vencido' : 'al día' };
-  const stock = { k: 'stock', view: 'stock', icon: 'box', label: 'Stock', q: '¿Qué productos tengo en cero o bajo el mínimo?', sub: L.stock_critico ? L.stock_critico + ' para reponer' : 'en orden' };
-  const clientes = { k: 'clientes', view: 'clientes', icon: 'users', label: 'Clientes', q: '¿Qué clientes se enfriaron y cuáles son mis mejores clientes?', sub: (L.clientes_activos || 0) + ' activos · ' + (L.clientes_frios || 0) + ' fríos' };
-  const ventas = { k: 'ventas', view: 'ventas', icon: 'chart', label: 'Ventas', q: '¿Cómo vengo de ventas este mes y cuáles son mis más vendidos?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' };
+  const cob = { k: 'cobranzas', view: 'cobranzas', icon: 'cash', label: 'Cobranzas', q: '¿Quiénes me deben y cuánto es mi deuda vencida?', metric: L.deuda_vencida_cant ? fmt(L.deuda_vencida_monto) : 'Al día', hint: L.deuda_vencida_cant ? L.deuda_vencida_cant + ' vencidas' : 'sin vencidos' };
+  const stock = { k: 'stock', view: 'stock', icon: 'box', label: 'Stock', q: '¿Qué productos tengo en cero o bajo el mínimo?', metric: L.stock_critico ? String(L.stock_critico) : 'OK', hint: L.stock_critico ? 'para reponer' : 'en orden' };
+  const clientes = { k: 'clientes', view: 'clientes', icon: 'users', label: 'Clientes', q: '¿Qué clientes se enfriaron y cuáles son mis mejores clientes?', metric: String(L.clientes_total || 0), hint: (L.clientes_frios || 0) + ' fríos' };
+  const ventas = { k: 'ventas', view: 'ventas', icon: 'chart', label: 'Ventas', q: '¿Cómo vengo de ventas este mes y cuáles son mis más vendidos?', metric: L.ventas_mes ? fmt(L.ventas_mes) : '—', hint: 'este mes' };
   if (role === 'vendedor') return [
-    { k: 'cartera', view: 'clientes', icon: 'users', label: 'Mi cartera', q: '¿Qué clientes tengo y cuáles se enfriaron?', sub: (L.clientes_total || 0) + ' clientes' },
-    { k: 'visitar', view: 'clientes', icon: 'alert', label: 'Para visitar', q: '¿A qué clientes de mi cartera debería visitar o llamar hoy?', sub: (L.clientes_frios || 0) + ' sin comprar' },
-    { k: 'misventas', view: 'ventas', icon: 'chart', label: 'Mis ventas', q: '¿Cómo vengo de ventas este mes y qué vendí más?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' },
-    { k: 'pedido', icon: 'cart', label: 'Pasar pedido', link: '/vendedor', sub: 'nuevo pedido' },
+    { k: 'cartera', view: 'clientes', icon: 'users', label: 'Mi cartera', q: '¿Qué clientes tengo y cuáles se enfriaron?', metric: String(L.clientes_total || 0), hint: 'clientes' },
+    { k: 'visitar', view: 'clientes', icon: 'alert', label: 'Para visitar', q: '¿A qué clientes de mi cartera debería visitar o llamar hoy?', metric: String(L.clientes_frios || 0), hint: 'sin comprar' },
+    { k: 'misventas', view: 'ventas', icon: 'chart', label: 'Mis ventas', q: '¿Cómo vengo de ventas este mes y qué vendí más?', metric: L.ventas_mes ? fmt(L.ventas_mes) : '—', hint: 'este mes' },
+    { k: 'pedido', icon: 'cart', label: 'Pasar pedido', link: '/vendedor', hint: 'nuevo pedido' },
   ];
   if (role === 'contador') return [cob,
-    { k: 'venc', view: 'cobranzas', icon: 'alert', label: 'Vencimientos', q: '¿Qué facturas vencen esta semana?', sub: L.deuda_vencida_cant ? L.deuda_vencida_cant + ' vencidas' : 'sin vencidos' },
+    { k: 'venc', view: 'cobranzas', icon: 'alert', label: 'Vencimientos', q: '¿Qué facturas vencen esta semana?', metric: String(L.deuda_vencida_cant || 0), hint: 'vencidas' },
     ventas, clientes];
   if (role === 'operador') return [stock,
-    { k: 'pedidos', icon: 'clipboard', label: 'Pedidos', q: '¿Qué pedidos tengo pendientes de preparar?', sub: 'a preparar' },
-    { k: 'repo', view: 'stock', icon: 'box', label: 'Reposición', q: '¿Qué productos debería reponer según su ritmo de venta?', sub: L.stock_critico ? L.stock_critico + ' críticos' : 'en orden' }];
+    { k: 'pedidos', icon: 'clipboard', label: 'Pedidos', q: '¿Qué pedidos tengo pendientes de preparar?', hint: 'a preparar' },
+    { k: 'repo', view: 'stock', icon: 'box', label: 'Reposición', q: '¿Qué productos debería reponer según su ritmo de venta?', metric: L.stock_critico ? String(L.stock_critico) : 'OK', hint: 'a reponer' }];
   return [cob, stock, clientes, ventas];
 }
 
@@ -353,10 +353,15 @@ function AsistentePage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '0 16px 14px' }}>
           {lentesFor(home?.role, L, fmt).map(l => (
-            <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : l.view ? openData(l.view) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: 14, cursor: 'pointer', fontFamily: SANS }}>
-              <div style={{ width: 36, height: 36, borderRadius: 10, background: '#eaf5ef', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic n={l.icon} s={20} c={G} /></div>
-              <div style={{ fontSize: 14.5, fontWeight: 600, marginTop: 9 }}>{l.label}</div>
-              <div style={{ fontSize: 12.5, color: '#6a6a68', marginTop: 2 }}>{home ? l.sub : <span className="sk" style={{ width: 54, height: 9, verticalAlign: 'middle' }} />}</div>
+            <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : l.view ? openData(l.view) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: '13px 14px', cursor: 'pointer', fontFamily: SANS }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 13, fontWeight: 500, color: '#6a6a68' }}>{l.label}</span>
+                <Ic n={l.icon} s={17} c="#c3c3c0" />
+              </div>
+              {l.metric != null
+                ? <div style={{ fontSize: 21, fontWeight: 600, color: '#1a1a18', marginTop: 10, lineHeight: 1.1 }}>{home ? l.metric : <span className="sk" style={{ display: 'inline-block', width: 56, height: 19 }} />}</div>
+                : <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6, color: G, fontSize: 14.5, fontWeight: 600 }}>Abrir <Ic n="chevron" s={15} c={G} /></div>}
+              <div style={{ fontSize: 12, color: '#8a8a86', marginTop: 2 }}>{home ? l.hint : ''}</div>
             </button>
           ))}
         </div>
