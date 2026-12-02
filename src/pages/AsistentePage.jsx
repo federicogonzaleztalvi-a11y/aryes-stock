@@ -101,8 +101,13 @@ function AsistentePage() {
   const [msgs, setMsgs] = useState(() => { try { const s = localStorage.getItem('pazque-asistente-chat:' + (loadSession()?.email || 'anon')); return s ? JSON.parse(s) : []; } catch { return []; } });
   const [input, setInput] = useState(''); const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('pazque-asistente-voz') === '1'; } catch { return false; } });
   const endRef = useRef(null); const recRef = useRef(null);
   const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+  const TTS = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  // Leer la respuesta en voz (manos-libres). Saca el markdown antes de hablar.
+  const readAloud = (t) => { try { const plain = String(t).replace(/\[[^\]]*\]/g, '').replace(/[*#`>_|]/g, '').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim(); if (!plain) return; window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(plain); u.lang = 'es-AR'; u.rate = 1.05; window.speechSynthesis.speak(u); } catch { /* */ } };
+  const toggleSpeak = () => { setSpeak(v => { const nv = !v; try { localStorage.setItem('pazque-asistente-voz', nv ? '1' : '0'); } catch { /* */ } if (!nv && TTS) { try { window.speechSynthesis.cancel(); } catch { /* */ } } return nv; }); };
 
   const loadHome = useCallback(async () => {
     if (!token) return;
@@ -141,7 +146,8 @@ function AsistentePage() {
       }
       if (!acc) fail(err ? 'No me pude conectar. Probá de nuevo.' : 'No pude procesar la respuesta.');
       else { const clean = acc.replace(/\[EXCEL:[\s\S]*?\]/g, '_(para exportar a Excel, usá Pazque en la computadora)_').replace(/\[ACCION:[\s\S]*?\]/g, '').trim();
-        setMsgs(p => { const q = p.slice(); q[q.length - 1] = { r: 'a', t: clean || 'No pude procesar la respuesta.' }; return q; }); }
+        setMsgs(p => { const q = p.slice(); q[q.length - 1] = { r: 'a', t: clean || 'No pude procesar la respuesta.' }; return q; });
+        if (speak && TTS && clean) readAloud(clean); }
     } catch { fail('Error de conexión. Verificá tu internet.'); }
     finally { setBusy(false); }
   };
@@ -180,8 +186,9 @@ function AsistentePage() {
         <style>{CSS}</style>
         <div style={{ ...S.page, height: '100dvh' }}>
           <div style={{ ...S.head, borderBottom: '0.5px solid #ececea', paddingBottom: 12 }}>
-            <button onClick={() => setView('home')} aria-label="Volver" style={{ background: 'none', border: 'none', fontSize: 24, color: G, cursor: 'pointer', padding: 0, lineHeight: 1 }}>‹</button>
-            <div style={{ fontWeight: 600, fontSize: 16 }}>Pazque AI</div>
+            <button onClick={() => { if (TTS) { try { window.speechSynthesis.cancel(); } catch { /* */ } } setView('home'); }} aria-label="Volver" style={{ background: 'none', border: 'none', fontSize: 24, color: G, cursor: 'pointer', padding: 0, lineHeight: 1 }}>‹</button>
+            <div style={{ fontWeight: 600, fontSize: 16, flex: 1 }}>Pazque AI</div>
+            {TTS && <button onClick={toggleSpeak} aria-label={speak ? 'Silenciar' : 'Leer en voz alta'} style={{ background: 'none', border: 'none', fontSize: 19, cursor: 'pointer', color: speak ? G : '#b4b4b2', padding: 0 }}>{speak ? '🔊' : '🔇'}</button>}
           </div>
           <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 6px', display: 'flex', flexDirection: 'column', gap: 11 }}>
             {msgs.length === 0 && <div style={{ color: '#9a9a98', fontSize: 14, textAlign: 'center', marginTop: 20 }}>Preguntame lo que necesites de tu negocio.</div>}
