@@ -1,0 +1,330 @@
+<meta name="claude:viewport-fit-sides" content="cover" />
+<title>Aryes · Rediseño</title>
+<style>
+  @font-face{font-family:'Cabinet Grotesk';src:url('fonts/cab-400.woff2') format('woff2');font-weight:400;font-display:swap}
+  @font-face{font-family:'Cabinet Grotesk';src:url('fonts/cab-500.woff2') format('woff2');font-weight:500;font-display:swap}
+  @font-face{font-family:'Cabinet Grotesk';src:url('fonts/cab-700.woff2') format('woff2');font-weight:700;font-display:swap}
+  @font-face{font-family:'Cabinet Grotesk';src:url('fonts/cab-800.woff2') format('woff2');font-weight:800;font-display:swap}
+  @font-face{font-family:'Cabinet Grotesk';src:url('fonts/cab-900.woff2') format('woff2');font-weight:900;font-display:swap}
+  @font-face{font-family:'Mona Sans';src:url('fonts/mona.woff2') format('woff2');font-weight:200 900;font-display:swap}
+
+  /* Layout: clon de Sosa — crema #fbfbf3 + verde bosque en bandas, nav píldora, display Cabinet Grotesk mayúscula, botones menta */
+  :root{
+    --cream:#fbfbf3;
+    --cream-2:#f1ede1;
+    --forest:#14362a;
+    --forest-deep:#102b20;
+    --forest-soft:#1d4535;
+    --ink:#14362a;
+    --onDark:#fffff2;
+    --onDark-dim:rgba(255,255,242,.62);
+    --mint:#bfe8c4;
+    --mint-line:rgba(191,232,196,.45);
+    --yellow:#f3d64f;
+    --radius:28px;
+    --maxw:1280px;
+    color-scheme: light;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{font-family:'Mona Sans',system-ui,'Segoe UI',sans-serif;background:var(--cream);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding-left:max(22px,env(safe-area-inset-left,0px));padding-right:max(22px,env(safe-area-inset-right,0px));width:100%}
+  .display{font-family:'Cabinet Grotesk',system-ui,sans-serif;text-transform:uppercase;line-height:0.92;letter-spacing:-0.01em;text-wrap:balance}
+  a{color:inherit;text-decoration:none}
+  img{max-width:100%;display:block}
+  .eyebrow{font-family:'Mona Sans';text-transform:uppercase;letter-spacing:.2em;font-size:13px;font-weight:600}
+
+  /* NAV píldora */
+  .nav{position:fixed;top:16px;left:0;right:0;z-index:70;display:flex;justify-content:center;padding-top:env(safe-area-inset-top,0px)}
+  .nav-inner{width:min(var(--maxw),calc(100% - 32px));display:flex;align-items:center;justify-content:space-between;gap:18px;
+    padding:14px 14px 14px 24px;border-radius:70px;transition:background .35s,box-shadow .35s;background:transparent}
+  .nav.scrolled .nav-inner{background:var(--forest);box-shadow:0 18px 40px -24px rgba(0,0,0,.5)}
+  .nav .logo{height:34px;filter:brightness(0) invert(1);opacity:.96}
+  .nav-links{display:flex;gap:28px;font-size:15px;font-weight:500;color:var(--onDark)}
+  .nav-links a{opacity:.82;transition:opacity .2s}
+  .nav-links a:hover{opacity:1}
+  .nav-right{display:flex;align-items:center;gap:12px}
+  .pill-sm{border:1px solid rgba(255,255,242,.35);color:var(--onDark);border-radius:40px;padding:9px 16px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:7px}
+  .icon-btn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,242,.14);display:grid;place-items:center;color:var(--onDark);font-size:19px}
+  @media(max-width:900px){.nav-links{display:none}}
+
+  /* hamburguesa mobile */
+  .nav-toggle{display:none;width:44px;height:44px;border-radius:50%;background:rgba(255,255,242,.14);border:none;cursor:pointer;place-items:center}
+  .nav-toggle .bars,.nav-toggle .bars::before,.nav-toggle .bars::after{content:"";display:block;width:18px;height:2px;background:var(--onDark);border-radius:2px;transition:transform .3s,opacity .3s,background .3s}
+  .nav-toggle .bars{position:relative}
+  .nav-toggle .bars::before{position:absolute;top:-6px;left:0}
+  .nav-toggle .bars::after{position:absolute;top:6px;left:0}
+  .nav-toggle.open .bars{background:transparent}
+  .nav-toggle.open .bars::before{transform:translateY(6px) rotate(45deg)}
+  .nav-toggle.open .bars::after{transform:translateY(-6px) rotate(-45deg)}
+  @media(max-width:900px){.nav-toggle{display:grid}}
+  .mobile-menu{position:fixed;inset:0;z-index:65;background:var(--forest-deep);display:flex;flex-direction:column;justify-content:center;
+    gap:2px;padding:0 max(26px,env(safe-area-inset-left,0px));transform:translateY(-14px);opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
+  .mobile-menu.open{opacity:1;transform:none;pointer-events:auto}
+  .mobile-menu a:not(.mm-cta){font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:500;font-size:clamp(2rem,9vw,2.6rem);color:var(--onDark);padding:9px 0;letter-spacing:-.01em}
+  .mobile-menu .mm-cta{margin-top:30px;align-self:flex-start}
+
+  /* botón menta Sosa */
+  .mint-btn{display:inline-flex;align-items:center;gap:14px;background:var(--mint);color:var(--forest);font-family:'Mona Sans';font-weight:700;font-size:15px;
+    text-transform:uppercase;letter-spacing:.04em;padding:10px 10px 10px 24px;border-radius:50px;transition:transform .2s,background .2s}
+  .mint-btn:hover{transform:translateY(-2px);background:#d2f2d6}
+  .mint-btn .arw{width:40px;height:40px;border-radius:50%;background:var(--forest);color:var(--mint);display:grid;place-items:center;font-size:17px}
+
+  /* HERO oscuro full-bleed */
+  .hero{position:relative;min-height:100vh;display:flex;flex-direction:column;background:var(--forest-deep);color:var(--onDark);overflow:hidden;
+    margin-top:calc(-1 * env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px)}
+  .hero-bg{position:absolute;inset:0;z-index:0;background-image:url('img/pistacho.jpg');background-size:cover;background-position:right center;opacity:.28}
+  .hero-ov{position:absolute;inset:0;z-index:1;background:
+     linear-gradient(90deg,var(--forest-deep) 32%,rgba(16,43,32,.55) 70%,rgba(16,43,32,.2)),
+     linear-gradient(0deg,var(--forest-deep),transparent 40%)}
+  .hero .wrap{position:relative;z-index:2;display:flex;flex-direction:column;flex:1;justify-content:center;padding-top:140px;padding-bottom:50px}
+  .hero h1{font-size:clamp(2.9rem,9vw,8rem);color:var(--onDark)}
+  .hero h1 .light{font-weight:400;display:block}
+  .hero h1 .bold{font-weight:800;display:block}
+  .hero-foot{display:flex;flex-wrap:wrap;gap:26px;align-items:flex-end;justify-content:flex-end;margin-top:auto}
+  .hero-foot .blk{max-width:360px;text-align:right}
+  .hero-foot .blk .t{font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:500;font-size:clamp(1.1rem,2vw,1.6rem);line-height:1.05;color:var(--onDark);margin-bottom:16px}
+
+  /* banda crema editorial */
+  .band{padding:120px 0}
+  .band-head{text-align:center;max-width:900px;margin:0 auto 60px}
+  .band-head .eyebrow{color:#7a8a6f;margin-bottom:20px;display:block}
+  .band-head h2{font-size:clamp(2.2rem,6vw,5rem);font-weight:700;color:var(--ink)}
+  .split{display:grid;grid-template-columns:.9fr 1.1fr;gap:56px;align-items:center}
+  @media(max-width:860px){.split{grid-template-columns:1fr;gap:34px}}
+  .split .shot{border-radius:var(--radius);overflow:hidden;aspect-ratio:4/5;background:#fff}
+  .split .shot img{width:100%;height:100%;object-fit:cover}
+  .split .txt p{font-size:19px;line-height:1.6;color:#44513f}
+  .split .txt p+p{margin-top:20px}
+  .split .txt .lead{font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:500;font-size:clamp(1.3rem,2.4vw,2rem);line-height:1.1;color:var(--ink);margin-bottom:24px}
+
+  /* banda verde — showcase de marcas estilo Sosa */
+  .dark{background:var(--forest);color:var(--onDark);padding:120px 0}
+  .dark .band-head .eyebrow{color:var(--mint)}
+  .dark .band-head h2{color:var(--onDark)}
+  .showcase{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+  @media(max-width:860px){.showcase{grid-template-columns:1fr;gap:34px}}
+  .showcase .pic{position:relative;border-radius:var(--radius);overflow:hidden;aspect-ratio:1/1;background:#fff}
+  .showcase .pic img{width:100%;height:100%;object-fit:cover}
+  .badge{position:absolute;top:20px;left:20px;background:var(--yellow);color:var(--forest);font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:700;font-size:14px;
+    padding:9px 16px 9px 18px;border-radius:40px;display:flex;align-items:center;gap:8px}
+  .badge .star{width:26px;height:26px;border-radius:50%;background:var(--forest);color:var(--yellow);display:grid;place-items:center;font-size:14px}
+  .showcase .info h3{font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:700;font-size:clamp(1.8rem,3.5vw,2.8rem);color:var(--onDark);margin-bottom:22px}
+  .tags{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:24px}
+  .tags span{border:1px solid var(--mint-line);color:var(--onDark);border-radius:40px;padding:9px 17px;font-size:14px;font-weight:500}
+  .showcase .info p{font-size:17px;line-height:1.55;color:var(--onDark-dim);margin-bottom:28px;max-width:440px}
+
+  /* grilla de productos */
+  .pgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  @media(max-width:1040px){.pgrid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:540px){.pgrid{grid-template-columns:1fr 1fr;gap:12px}}
+  .pcard{background:#fff;border:1px solid rgba(20,54,42,.1);border-radius:22px;padding:16px;display:flex;flex-direction:column;transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s;min-width:0}
+  .pcard:hover{transform:translateY(-8px);box-shadow:0 30px 55px -30px rgba(20,54,42,.4)}
+  .pcard .ph{aspect-ratio:1;border-radius:14px;background:#fff;display:grid;place-items:center;overflow:hidden;margin-bottom:14px}
+  .pcard .ph img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply;transition:transform .5s}
+  .pcard:hover .ph img{transform:scale(1.05)}
+  .pcard .pb{font-family:'Mona Sans';font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#6a8a4f}
+  .pcard .pn{font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:700;font-size:16px;line-height:1.05;margin-top:7px;color:var(--ink)}
+  .pcard .pd{font-size:13px;line-height:1.45;color:#5c6a55;margin-top:9px;flex:1}
+  .center-btn{display:flex;justify-content:center;margin-top:48px}
+
+  /* marcas */
+  .mrow{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:16px 44px;margin-top:8px}
+  .mrow span{font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:600;font-size:clamp(17px,2.2vw,24px);color:var(--ink);opacity:.55;transition:opacity .2s}
+  .mrow span:hover{opacity:1}
+
+  /* CTA + footer */
+  .cta{background:var(--forest-deep);color:var(--onDark);text-align:center;padding:130px 0;position:relative;overflow:hidden}
+  .cta::before{content:"";position:absolute;inset:0;background:radial-gradient(60% 80% at 50% 0%,rgba(191,232,196,.12),transparent 60%)}
+  .cta .wrap{position:relative;display:flex;flex-direction:column;align-items:center}
+  .cta h2{font-size:clamp(2.4rem,7vw,5.6rem);font-weight:800;color:var(--onDark)}
+  .cta p{max-width:520px;margin:22px auto 38px;font-size:18px;line-height:1.55;color:var(--onDark-dim)}
+  .powered{margin-top:28px;font-size:13px;color:var(--onDark-dim)}
+  .powered b{color:var(--mint);font-weight:600}
+  footer{background:var(--forest);color:var(--onDark);padding:64px 0 40px;border-top:1px solid rgba(255,255,242,.1)}
+  .fgrid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:40px}
+  @media(max-width:760px){.fgrid{grid-template-columns:1fr;gap:30px}}
+  .footer-logo{height:40px;margin-bottom:16px;filter:brightness(0) invert(1);opacity:.95}
+  .fcol h4{font-size:12px;text-transform:uppercase;letter-spacing:.18em;color:var(--mint);margin-bottom:14px;font-weight:700}
+  .fcol p{font-size:14.5px;color:var(--onDark-dim);line-height:1.9}
+  .fbot{margin-top:46px;padding-top:22px;border-top:1px solid rgba(255,255,242,.1);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--onDark-dim)}
+
+  .reveal{opacity:0;transform:translateY(30px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+  .reveal.in{opacity:1;transform:none}
+  .stagger>*{opacity:0;transform:translateY(26px);transition:opacity .65s,transform .65s}
+  .stagger.in>*{opacity:1;transform:none}
+  @media(prefers-reduced-motion:reduce){.reveal,.stagger>*{opacity:1!important;transform:none!important}}
+</style>
+
+<nav class="nav" id="nav">
+  <div class="nav-inner">
+    <img class="logo" src="img/logo.png" alt="Aryes" />
+    <div class="nav-links">
+      <a href="#productos">Productos</a>
+      <a href="#empresa">Sobre Aryes</a>
+      <a href="#marcas">Marcas</a>
+      <a href="#rubros">Rubros</a>
+      <a href="#contacto">Contacto</a>
+    </div>
+    <div class="nav-right">
+      <span class="pill-sm">Español ▾</span>
+      <button class="nav-toggle" id="navToggle" aria-label="Abrir menú" aria-expanded="false"><span class="bars"></span></button>
+    </div>
+  </div>
+</nav>
+
+<div class="mobile-menu" id="mobileMenu">
+  <a href="#productos">Productos</a>
+  <a href="#empresa">Sobre Aryes</a>
+  <a href="#marcas">Marcas</a>
+  <a href="#rubros">Rubros</a>
+  <a href="#contacto">Contacto</a>
+  <a class="mint-btn mm-cta" href="https://pazque.com/pedidos?org=aryes-ltda-6223">Ver catálogo <span class="arw">↗</span></a>
+</div>
+
+<header class="hero">
+  <div class="hero-bg"></div>
+  <div class="hero-ov"></div>
+  <div class="wrap">
+    <h1 class="display"><span class="light">Ingredientes para</span><span class="bold">crear sin límites</span></h1>
+    <div class="hero-foot">
+      <div class="blk">
+        <div class="t">Distribuimos las mejores<br>marcas del mundo</div>
+        <a class="mint-btn" href="https://pazque.com/pedidos?org=aryes-ltda-6223">Ver catálogo <span class="arw">↗</span></a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="empresa">
+  <div class="wrap">
+    <div class="band-head reveal">
+      <span class="eyebrow">Más de 30 años en Uruguay</span>
+      <h2 class="display">El arte de<br>desarrollar sabores</h2>
+    </div>
+    <div class="split">
+      <div class="shot reveal"><img src="img/pistacho.jpg" alt="Helado de pistacho artesanal" /></div>
+      <div class="txt reveal">
+        <p class="lead">Somos el principal proveedor de aromas, esencias y materias primas para la industria alimentaria del Uruguay.</p>
+        <p>Desde hace tres décadas acercamos a heladeros, pasteleros y chocolateros los ingredientes que eligen los mejores del mundo. Importamos directo, mantenemos stock permanente y acompañamos a cada profesional en su oficio.</p>
+        <p>Calidad, trazabilidad y abastecimiento constante: lo que un maestro necesita, en un solo lugar.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="dark" id="marcas">
+  <div class="wrap">
+    <div class="band-head reveal">
+      <span class="eyebrow">Nuestras marcas</span>
+      <h2 class="display">Las mejores del mundo,<br>acá cerca</h2>
+    </div>
+    <div class="showcase">
+      <div class="pic reveal">
+        <span class="badge"><span class="star">★</span>Premium</span>
+        <img src="img/batons.jpg" alt="Chocolate República del Cacao" />
+      </div>
+      <div class="info reveal">
+        <h3>Un portfolio de clase mundial</h3>
+        <div class="tags">
+          <span>Sosa</span><span>Mec3</span><span>República del Cacao</span><span>Pernigotti</span><span>Ledevit</span><span>Giuso</span><span>Norohy</span><span>Specialitá</span><span>Tronador</span>
+        </div>
+        <p>Representamos en Uruguay a las casas más prestigiosas de pastelería, heladería y chocolatería. Cacao fino de aroma de Ecuador, pastas italianas de avellana y pistacho, liofilizados españoles, vainilla de Madagascar y mucho más.</p>
+        <a class="mint-btn" href="https://pazque.com/pedidos?org=aryes-ltda-6223">Ver todas las marcas <span class="arw">↗</span></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="productos">
+  <div class="wrap">
+    <div class="band-head reveal">
+      <span class="eyebrow">Selección destacada</span>
+      <h2 class="display">Productos que hacen<br>la diferencia</h2>
+    </div>
+    <div class="pgrid stagger">
+      <article class="pcard"><div class="ph"><img src="img/nocciola.png" alt="Nocciola Selection Oscura"></div><span class="pb">Mec3</span><h3 class="pn">Nocciola Selection Oscura</h3><p class="pd">Pasta de avellana italiana, variedad Mortarella de Campania. Sabor intenso y persistente.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/pistacho.jpg" alt="Pistacho Natura Pernigotti"></div><span class="pb">Pernigotti</span><h3 class="pn">Pistacho Natura 100%</h3><p class="pd">Pasta de pistacho puro, sin colorantes. Pistachos seleccionados y una pizca de sal.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/batons.jpg" alt="Chocolate Batons República del Cacao"></div><span class="pb">República del Cacao</span><h3 class="pn">Chocolate Batons 48%</h3><p class="pd">Cacao fino de aroma de Ecuador. Ideal para relleno y horneado sin perder forma.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/vainilla.png" alt="Vainilla Madagascar Norohy"></div><span class="pb">Norohy</span><h3 class="pn">Vainilla de Madagascar</h3><p class="pd">Pasta de vainas lista para usar. Intensidad aromática excepcional, dosificación precisa.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/frutilla.jpg" alt="Frutilla Liofilizada Sosa"></div><span class="pb">Sosa</span><h3 class="pn">Frutilla Liofilizada en Polvo</h3><p class="pd">Fresa liofilizada de alta concentración. Conserva el 100% de la fruta fresca.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/amarena.jpg" alt="Amarena Intensa Giuso"></div><span class="pb">Giuso</span><h3 class="pn">Amarena Intensa</h3><p class="pd">Cerezas negras semiconfitadas en almíbar, método tradicional francés, selección manual.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/tiramisu.png" alt="Tiramisú Specialitá"></div><span class="pb">Specialitá</span><h3 class="pn">Pasta Tiramisú</h3><p class="pd">Notas intensas de café y cacao con la suavidad de la crema. El clásico italiano, listo.</p></article>
+      <article class="pcard"><div class="ph"><img src="img/tronador.jpg" alt="Chocolate Amargo 71% Tronador"></div><span class="pb">Tronador</span><h3 class="pn">Chocolate Amargo 71%</h3><p class="pd">Cobertura intensa con amargor elegante. El mayor porcentaje de cacao de la línea.</p></article>
+      <article class="pcard" style="background:var(--forest);color:var(--onDark);align-items:center;justify-content:center;text-align:center">
+        <div><div style="font-family:'Cabinet Grotesk';text-transform:uppercase;font-weight:700;font-size:22px;margin-bottom:14px;color:var(--onDark)">+300<br>productos</div><a class="mint-btn" href="https://pazque.com/pedidos?org=aryes-ltda-6223">Ver todos <span class="arw">↗</span></a></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="dark" id="rubros">
+  <div class="wrap">
+    <div class="band-head reveal">
+      <span class="eyebrow">Para quién trabajamos</span>
+      <h2 class="display">Un socio para<br>cada oficio</h2>
+    </div>
+    <div class="mrow reveal" style="gap:22px 36px">
+      <span style="color:var(--onDark)">Heladería</span><span style="color:var(--onDark)">Pastelería</span><span style="color:var(--onDark)">Confitería</span><span style="color:var(--onDark)">Panadería</span><span style="color:var(--onDark)">Chocolatería</span><span style="color:var(--onDark)">HO.RE.CA</span><span style="color:var(--onDark)">Industria</span>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding:70px 0">
+  <div class="wrap">
+    <div class="band-head" style="margin-bottom:28px"><span class="eyebrow" style="color:#7a8a6f">Marcas que distribuimos</span></div>
+    <div class="mrow">
+      <span>Sosa</span><span>Mec3</span><span>República del Cacao</span><span>Pernigotti</span><span>Ledevit</span><span>Giuso</span><span>Norohy</span><span>Specialitá</span><span>Tronador</span>
+    </div>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <h2 class="display reveal">Hacé tu pedido<br>en minutos</h2>
+    <p class="reveal">Explorá el catálogo completo con fotos, descripciones y precios actualizados. Armá tu pedido y recibilo sin llamadas ni idas y vueltas.</p>
+    <a class="mint-btn reveal" href="https://pazque.com/pedidos?org=aryes-ltda-6223">Entrar al catálogo online <span class="arw">↗</span></a>
+  </div>
+</section>
+
+<footer id="contacto">
+  <div class="wrap">
+    <div class="fgrid">
+      <div class="fcol">
+        <img class="footer-logo" src="img/logo.png" alt="Aryes" />
+        <p style="max-width:320px">El arte de desarrollar sabores. Materias primas premium para la gastronomía profesional del Uruguay.</p>
+      </div>
+      <div class="fcol">
+        <h4>Contacto</h4>
+        <p>contacto@aryes.com.uy</p>
+        <p>(+598) 2 311 03 51</p>
+        <p>(+598) 96 987 676</p>
+        <p>Cno. Bajo de la Petisa 5040<br>Montevideo, Uruguay</p>
+      </div>
+      <div class="fcol">
+        <h4>Horario</h4>
+        <p>Lunes a viernes<br>8:00–12:00 · 13:00–17:00</p>
+        <h4 style="margin-top:20px">Seguinos</h4>
+        <p><a href="https://www.instagram.com/aryes.gourmet/" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:3px">Instagram</a> · <a href="https://www.linkedin.com/company/aryesltda/" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:3px">LinkedIn</a></p>
+      </div>
+    </div>
+    <div class="fbot">
+      <span>© 2026 Aryes Ltda. Todos los derechos reservados.</span>
+      <span>Propuesta de rediseño</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const nav=document.getElementById('nav');
+  const onScroll=()=>nav.classList.toggle('scrolled',scrollY>40);
+  onScroll();addEventListener('scroll',onScroll,{passive:true});
+  const tgl=document.getElementById('navToggle'),mm=document.getElementById('mobileMenu');
+  const setMenu=(o)=>{tgl.classList.toggle('open',o);mm.classList.toggle('open',o);tgl.setAttribute('aria-expanded',o);document.documentElement.style.overflow=o?'hidden':'';};
+  tgl.addEventListener('click',()=>setMenu(!mm.classList.contains('open')));
+  mm.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>setMenu(false)));
+  addEventListener('keydown',e=>{if(e.key==='Escape')setMenu(false);});
+  const io=new IntersectionObserver((es)=>{es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');
+    const kids=e.target.querySelectorAll(':scope>*');kids.forEach((k,i)=>k.style.transitionDelay=(i*60)+'ms');io.unobserve(e.target);}});},{threshold:.15});
+  document.querySelectorAll('.reveal,.stagger').forEach(el=>io.observe(el));
+</script>

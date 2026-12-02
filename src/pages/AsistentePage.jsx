@@ -12,6 +12,16 @@ const SANS = "'Inter', system-ui, -apple-system, sans-serif";
 function loadSession() { try { return JSON.parse(localStorage.getItem('aryes-session') || 'null'); } catch { return null; } }
 function tokenOf(s) { return (s && s.access_token) || ''; }
 
+// Web Push: la clave VAPID viene en base64url y pushManager la quiere como Uint8Array.
+function urlB64ToUint8Array(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const base = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base); const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+const PUSH_SUPPORTED = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
 // ── Markdown mínimo → HTML (negritas, títulos, listas, tablas, blockquote) ──────
 function mdEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function mdInline(s) { return s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>'); }
@@ -180,6 +190,12 @@ function AsistentePage() {
   const [listening, setListening] = useState(false);
   const [dataView, setDataView] = useState(null); const [data, setData] = useState(null); const [dataBusy, setDataBusy] = useState(false);
   const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('pazque-asistente-voz') === '1'; } catch { return false; } });
+  // Push proactivo: 'idle' (ofrecer) | 'on' (suscripto) | 'denied' | 'busy' | 'err' | null (no soportado/ya resuelto)
+  const [push, setPush] = useState(() => {
+    if (!PUSH_SUPPORTED) return null;
+    try { if (Notification.permission === 'denied') return 'denied'; if (localStorage.getItem('pazque-asistente-push') === '1') return 'on'; } catch { /* */ }
+    return Notification.permission === 'granted' ? 'idle' : 'idle';
+  });
   const endRef = useRef(null); const recRef = useRef(null);
   const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
   const TTS = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -250,6 +266,30 @@ function AsistentePage() {
       rec.onend = () => { setListening(false); const txt = fin.trim(); if (txt) send(txt); };
       setListening(true); rec.start();
     } catch { setListening(false); }
+  };
+
+  // Activar avisos: pide permiso, se suscribe a Web Push y guarda la suscripción
+  // (el backend deriva org+rol del token → cron-asistente-push le empuja lo del día).
+  const enablePush = async () => {
+    if (!PUSH_SUPPORTED || !token) return;
+    setPush('busy');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { setPush(perm === 'denied' ? 'denied' : 'idle'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const kr = await fetch('/api/push?action=vapid-key');
+      if (!kr.ok) { setPush('err'); return; }
+      const { publicKey } = await kr.json();
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(publicKey) });
+      const sr = await fetch('/api/push?action=subscribe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub }),
+      });
+      if (!sr.ok) { setPush('err'); return; }
+      try { localStorage.setItem('pazque-asistente-push', '1'); } catch { /* */ }
+      setPush('on');
+    } catch { setPush('err'); }
   };
 
   if (!session) return (<><style>{CSS}</style><Login onLogin={s => { setSession(s); }} /></>);
@@ -350,6 +390,17 @@ function AsistentePage() {
               </div>
             ))}
         </div>
+
+        {(push === 'idle' || push === 'busy' || push === 'err') && (
+          <div style={{ ...S.card, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Ic n="spark" s={18} c={G} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Avisos en el celular</div>
+              <div style={{ fontSize: 12, color: '#8a8a86', marginTop: 1 }}>{push === 'err' ? 'No se pudo activar. Probá de nuevo.' : 'Te empujo lo importante del día.'}</div>
+            </div>
+            <button onClick={enablePush} disabled={push === 'busy'} style={{ background: G, color: '#fff', border: 'none', borderRadius: 18, padding: '8px 15px', fontSize: 13, fontWeight: 600, cursor: push === 'busy' ? 'default' : 'pointer', opacity: push === 'busy' ? .5 : 1, fontFamily: SANS, flexShrink: 0 }}>{push === 'busy' ? 'Activando…' : 'Activar'}</button>
+          </div>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '0 16px 14px' }}>
           {lentesFor(home?.role, L, fmt).map(l => (
