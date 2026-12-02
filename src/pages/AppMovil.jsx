@@ -10,7 +10,7 @@
 // El login resuelve el rol desde public.users (con fallback al user_metadata del
 // JWT, igual que el login del admin). La sesión única se guarda en
 // 'pazque-movil-session' y se INYECTA a la página hija (que saltea su login propio).
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { SB_URL, SKEY, getOrgId } from '../lib/constants.js';
 
 const AsistentePage = lazy(() => import('./AsistentePage.jsx'));
@@ -40,12 +40,33 @@ function adoptLegacySession() {
 function loadMovilSession() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (s && s.expiresAt != null && Date.now() > s.expiresAt) { localStorage.removeItem(KEY); }
-    else if (s) return s;
+    if (s && s.access_token) return s; // la validez real del token la chequea el refresh de AppMovil
   } catch { /* */ }
   const adopted = adoptLegacySession();
   if (adopted) { try { localStorage.setItem(KEY, JSON.stringify(adopted)); } catch { /* */ } return adopted; }
   return null;
+}
+
+// Vencimiento real del access_token (del propio JWT, no del expiresAt que guardamos).
+function jwtExpMs(tok) { try { return (JSON.parse(atob(tok.split('.')[1])).exp || 0) * 1000; } catch { return 0; } }
+// ¿Hay que renovar? Si el JWT venció o le quedan <2 min. El bug "se sale sola" venía
+// de usar un token vencido (p.ej. una sesión adoptada cuya foto del token caducó) y
+// desloguear al primer 401 en vez de renovar con el refresh_token.
+function needsRefresh(s) { if (!s || !s.access_token) return false; const e = jwtExpMs(s.access_token); return !e || (e - Date.now() < 120000); }
+// Renueva el access_token con el refresh_token (long-lived) de Supabase.
+async function refreshToken(s) {
+  if (!s || !s.refresh_token) return null;
+  try {
+    const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST', headers: { apikey: SKEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: s.refresh_token }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.access_token) return null;
+    const up = { ...s, access_token: d.access_token, refresh_token: d.refresh_token || s.refresh_token, expiresAt: Date.now() + (d.expires_in || 3600) * 1000 };
+    try { localStorage.setItem(KEY, JSON.stringify(up)); } catch { /* */ }
+    return up;
+  } catch { return null; }
 }
 
 // Login único: autentica contra Supabase y resuelve el rol (public.users + fallback
@@ -120,7 +141,37 @@ function MovilLogin({ onLogin }) {
 
 export default function AppMovil() {
   const [session, setSession] = useState(loadMovilSession);
+  // Chequeo inicial: si el token guardado está vencido/por vencer, lo renovamos ANTES
+  // de montar la cara (así no dispara un 401 que deslogueaba). true = estamos renovando.
+  const [checking, setChecking] = useState(() => needsRefresh(loadMovilSession()));
+  const refreshing = useRef(false);
   const logout = () => { try { localStorage.removeItem(KEY); } catch { /* */ } setSession(null); };
+
+  // Al montar: si hace falta, renovar el token con el refresh_token. Si no se puede
+  // (refresh vencido/ inválido), recién ahí deslogueamos.
+  useEffect(() => {
+    let done = false;
+    (async () => {
+      if (session && needsRefresh(session)) {
+        const up = await refreshToken(session);
+        if (!done) { if (up) setSession(up); else logout(); }
+      }
+      if (!done) setChecking(false);
+    })();
+    return () => { done = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Cuando la cara recibe un 401 (onExit): renovamos UNA vez y la remontamos con el
+  // token nuevo (key = access_token); si el refresh falla, deslogueamos de verdad.
+  const onExit = async () => {
+    if (refreshing.current) { logout(); return; }
+    refreshing.current = true;
+    const up = await refreshToken(session);
+    refreshing.current = false;
+    if (up && up.access_token !== session.access_token) setSession(up);
+    else logout();
+  };
 
   // Manifest de la APP ÚNICA: al instalar, que sea "/app-movil" con la marca de la
   // org (no la variante vendedor/asistente). Apunta el <link rel=manifest> a la
@@ -133,16 +184,18 @@ export default function AppMovil() {
     if (link) link.setAttribute('href', '/api/manifest?app=movil' + q);
   }, [orgId]);
 
-  if (!session) return <MovilLogin onLogin={setSession} />;
-
   const fallback = <div style={{ minHeight: '100dvh', background: '#f4f4f1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 28, height: 28, border: '3px solid ' + G, borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin .8s linear infinite' }} /><style>{'@keyframes spin{to{transform:rotate(360deg)}}'}</style></div>;
 
+  if (!session) return <MovilLogin onLogin={setSession} />;
+  if (checking) return fallback;
+
   // El rol decide la cara. Vendedor → su flujo; el resto → overview + IA.
+  // key = access_token: al renovar el token, remonta la cara para re-pedir con el nuevo.
   return (
     <Suspense fallback={fallback}>
       {session.role === 'vendedor'
-        ? <VendedorPage injectedSession={session} onExit={logout} />
-        : <AsistentePage injectedSession={session} onExit={logout} />}
+        ? <VendedorPage key={session.access_token} injectedSession={session} onExit={onExit} />
+        : <AsistentePage key={session.access_token} injectedSession={session} onExit={onExit} />}
     </Suspense>
   );
 }
