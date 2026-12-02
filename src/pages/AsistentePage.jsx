@@ -112,23 +112,61 @@ function Login({ onLogin }) {
 // Lentes por ROL: cada quien ve sus accesos. El dueño ve todo; el vendedor su
 // cartera + pasar pedido; el contador cobranzas; el operador stock/depósito.
 function lentesFor(role, L, fmt) {
-  const cob = { k: 'cobranzas', icon: 'cash', label: 'Cobranzas', q: '¿Quiénes me deben y cuánto es mi deuda vencida?', sub: L.deuda_vencida_cant ? fmt(L.deuda_vencida_monto) + ' vencido' : 'al día' };
-  const stock = { k: 'stock', icon: 'box', label: 'Stock', q: '¿Qué productos tengo en cero o bajo el mínimo?', sub: L.stock_critico ? L.stock_critico + ' para reponer' : 'en orden' };
-  const clientes = { k: 'clientes', icon: 'users', label: 'Clientes', q: '¿Qué clientes se enfriaron y cuáles son mis mejores clientes?', sub: (L.clientes_activos || 0) + ' activos · ' + (L.clientes_frios || 0) + ' fríos' };
-  const ventas = { k: 'ventas', icon: 'chart', label: 'Ventas', q: '¿Cómo vengo de ventas este mes y cuáles son mis más vendidos?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' };
+  const cob = { k: 'cobranzas', view: 'cobranzas', icon: 'cash', label: 'Cobranzas', q: '¿Quiénes me deben y cuánto es mi deuda vencida?', sub: L.deuda_vencida_cant ? fmt(L.deuda_vencida_monto) + ' vencido' : 'al día' };
+  const stock = { k: 'stock', view: 'stock', icon: 'box', label: 'Stock', q: '¿Qué productos tengo en cero o bajo el mínimo?', sub: L.stock_critico ? L.stock_critico + ' para reponer' : 'en orden' };
+  const clientes = { k: 'clientes', view: 'clientes', icon: 'users', label: 'Clientes', q: '¿Qué clientes se enfriaron y cuáles son mis mejores clientes?', sub: (L.clientes_activos || 0) + ' activos · ' + (L.clientes_frios || 0) + ' fríos' };
+  const ventas = { k: 'ventas', view: 'ventas', icon: 'chart', label: 'Ventas', q: '¿Cómo vengo de ventas este mes y cuáles son mis más vendidos?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' };
   if (role === 'vendedor') return [
-    { k: 'cartera', icon: 'users', label: 'Mi cartera', q: '¿Qué clientes tengo y cuáles se enfriaron?', sub: (L.clientes_total || 0) + ' clientes' },
-    { k: 'visitar', icon: 'alert', label: 'Para visitar', q: '¿A qué clientes de mi cartera debería visitar o llamar hoy?', sub: (L.clientes_frios || 0) + ' sin comprar' },
-    { k: 'misventas', icon: 'chart', label: 'Mis ventas', q: '¿Cómo vengo de ventas este mes y qué vendí más?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' },
+    { k: 'cartera', view: 'clientes', icon: 'users', label: 'Mi cartera', q: '¿Qué clientes tengo y cuáles se enfriaron?', sub: (L.clientes_total || 0) + ' clientes' },
+    { k: 'visitar', view: 'clientes', icon: 'alert', label: 'Para visitar', q: '¿A qué clientes de mi cartera debería visitar o llamar hoy?', sub: (L.clientes_frios || 0) + ' sin comprar' },
+    { k: 'misventas', view: 'ventas', icon: 'chart', label: 'Mis ventas', q: '¿Cómo vengo de ventas este mes y qué vendí más?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' },
     { k: 'pedido', icon: 'cart', label: 'Pasar pedido', link: '/vendedor', sub: 'nuevo pedido' },
   ];
   if (role === 'contador') return [cob,
-    { k: 'venc', icon: 'alert', label: 'Vencimientos', q: '¿Qué facturas vencen esta semana?', sub: L.deuda_vencida_cant ? L.deuda_vencida_cant + ' vencidas' : 'sin vencidos' },
+    { k: 'venc', view: 'cobranzas', icon: 'alert', label: 'Vencimientos', q: '¿Qué facturas vencen esta semana?', sub: L.deuda_vencida_cant ? L.deuda_vencida_cant + ' vencidas' : 'sin vencidos' },
     ventas, clientes];
   if (role === 'operador') return [stock,
     { k: 'pedidos', icon: 'clipboard', label: 'Pedidos', q: '¿Qué pedidos tengo pendientes de preparar?', sub: 'a preparar' },
-    { k: 'repo', icon: 'box', label: 'Reposición', q: '¿Qué productos debería reponer según su ritmo de venta?', sub: L.stock_critico ? L.stock_critico + ' críticos' : 'en orden' }];
+    { k: 'repo', view: 'stock', icon: 'box', label: 'Reposición', q: '¿Qué productos debería reponer según su ritmo de venta?', sub: L.stock_critico ? L.stock_critico + ' críticos' : 'en orden' }];
   return [cob, stock, clientes, ventas];
+}
+
+// ── Pantallas de DATOS (filas tipo Shopify) ────────────────────────────────────
+function Empty({ t }) { return <div style={{ color: '#8a8a86', fontSize: 14, textAlign: 'center', padding: '32px 16px', lineHeight: 1.5 }}>{t}</div>; }
+function DataSkeleton() {
+  return <div>{[0, 1, 2, 3, 4].map(i => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none' }}><span className="sk" style={{ width: '45%', height: 13 }} /><span className="sk" style={{ width: 54, height: 13 }} /></div>)}</div>;
+}
+function DRow({ i, left, sub, right, rc, dot }) {
+  return <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none' }}>
+    {dot && <span style={{ width: 8, height: 8, borderRadius: '50%', background: dot, flexShrink: 0 }} />}
+    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14.5, fontWeight: 500, color: '#1a1a18', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{left}</div>{sub && <div style={{ fontSize: 12.5, color: '#8a8a86' }}>{sub}</div>}</div>
+    {right != null && <div style={{ fontSize: 14, fontWeight: 500, color: rc || '#1a1a18', whiteSpace: 'nowrap' }}>{right}</div>}
+  </div>;
+}
+function DataBody({ view, d, fmt }) {
+  if (view === 'clientes') {
+    if (!d.items.length) return <Empty t="Todavía no hay clientes cargados." />;
+    return <div>{d.items.map((c, i) => <DRow key={i} i={i} left={c.nombre} sub={c.ciudad} dot={c.frio ? '#b9770e' : '#1a8a3c'} right={c.deuda > 0 ? fmt(c.deuda) : (c.dias == null ? 'nunca compró' : 'hace ' + c.dias + 'd')} rc={c.deuda > 0 ? '#c0392b' : '#8a8a86'} />)}</div>;
+  }
+  if (view === 'cobranzas') {
+    if (d.vacio) return <Empty t="La facturación todavía no está activa, así que no hay cuentas por cobrar registradas." />;
+    if (!d.items.length) return <Empty t="Sin deuda — la cartera está al día." />;
+    return <div><div style={{ background: '#fbecec', borderRadius: 12, padding: '12px 14px', marginBottom: 12 }}><div style={{ fontSize: 12.5, color: '#8a8a86' }}>Deuda total</div><div style={{ fontSize: 22, fontWeight: 600, color: '#c0392b' }}>{fmt(d.total_deuda)}</div></div>{d.items.map((x, i) => <DRow key={i} i={i} left={x.cliente} sub={x.vencido > 0 ? fmt(x.vencido) + ' vencido' : null} right={fmt(x.deuda)} rc="#c0392b" />)}</div>;
+  }
+  if (view === 'stock') {
+    if (!d.items.length) return <Empty t={'Todo en orden — ningún producto bajo el mínimo. ' + d.total_catalogo + ' productos en catálogo.'} />;
+    return <div>{d.items.map((p, i) => <DRow key={i} i={i} left={p.nombre} dot={p.cero ? '#c0392b' : '#b9770e'} right={'stock ' + p.stock + ' / min ' + p.minimo} rc={p.cero ? '#c0392b' : '#b9770e'} />)}</div>;
+  }
+  if (view === 'ventas') {
+    const maxM = Math.max(1, ...(d.mensual || []).map(m => m.monto));
+    return <div>
+      <div style={{ background: '#eaf5ef', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}><div style={{ fontSize: 12.5, color: '#8a8a86' }}>Ventas de este mes</div><div style={{ fontSize: 22, fontWeight: 600 }}>{fmt(d.total_mes)}</div></div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: '#8a8a86', letterSpacing: .2, marginBottom: 6 }}>POR MES</div>
+      {(d.mensual || []).map((m, i) => <div key={i} style={{ padding: '7px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none' }}><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, marginBottom: 4 }}><span>{m.mes}</span><span style={{ fontWeight: 500 }}>{fmt(m.monto)}</span></div><div style={{ height: 5, borderRadius: 3, background: '#edece9' }}><div style={{ width: Math.round(m.monto / maxM * 100) + '%', height: '100%', borderRadius: 3, background: G }} /></div></div>)}
+      {(d.top || []).length > 0 && <><div style={{ fontSize: 12, fontWeight: 600, color: '#8a8a86', letterSpacing: .2, margin: '16px 0 6px' }}>MÁS VENDIDOS</div>{d.top.map((p, i) => <DRow key={i} i={i} left={p.producto} right={fmt(p.monto)} />)}</>}
+    </div>;
+  }
+  return null;
 }
 
 function AsistentePage() {
@@ -140,6 +178,7 @@ function AsistentePage() {
   const [msgs, setMsgs] = useState(() => { try { const s = localStorage.getItem('pazque-asistente-chat:' + (loadSession()?.email || 'anon')); return s ? JSON.parse(s) : []; } catch { return []; } });
   const [input, setInput] = useState(''); const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [dataView, setDataView] = useState(null); const [data, setData] = useState(null); const [dataBusy, setDataBusy] = useState(false);
   const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('pazque-asistente-voz') === '1'; } catch { return false; } });
   const endRef = useRef(null); const recRef = useRef(null);
   const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -191,6 +230,13 @@ function AsistentePage() {
     finally { setBusy(false); }
   };
   const openChat = (q) => { setView('chat'); if (q) setTimeout(() => send(q), 60); };
+  // Abre una PANTALLA DE DATOS (data-first). La IA queda como ayudante aparte.
+  const openData = async (v) => {
+    setDataView(v); setData(null); setDataBusy(true); setView('data');
+    try { const r = await fetch('/api/copilot?action=data&view=' + v, { headers: { Authorization: 'Bearer ' + token } });
+      if (r.status === 401) { setSession(null); return; } const d = await r.json(); if (r.ok) setData(d); }
+    catch { /* red */ } finally { setDataBusy(false); }
+  };
   // Voz: dictado por Web Speech API (español rioplatense). Al terminar, envía solo.
   const toggleVoice = () => {
     if (!SR) return;
@@ -252,6 +298,30 @@ function AsistentePage() {
     );
   }
 
+  // ── Vista DATOS (data-first; la IA queda como ayudante abajo, no el único camino) ──
+  if (view === 'data') {
+    const askQ = { clientes: 'Analizá mis clientes: a quién priorizar y por qué.', cobranzas: '¿A quién le cobro primero y cómo lo encaro?', stock: '¿Qué conviene reponer y cuánto, según el ritmo de venta?', ventas: '¿Cómo vengo de ventas y qué puedo mejorar?' }[dataView] || '';
+    return (
+      <>
+        <style>{CSS}</style>
+        <div style={{ ...S.page, height: '100dvh' }}>
+          <div style={{ ...S.head, borderBottom: '0.5px solid #ececea', paddingBottom: 12 }}>
+            <button onClick={() => setView('home')} aria-label="Volver" style={{ background: 'none', border: 'none', color: G, cursor: 'pointer', padding: 4 }}><Ic n="back" s={22} c={G} /></button>
+            <div style={{ fontWeight: 600, fontSize: 16, flex: 1 }}>{data?.titulo || ' '}</div>
+          </div>
+          <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+            {dataBusy || !data ? <DataSkeleton /> : <DataBody view={dataView} d={data} fmt={fmt} />}
+          </div>
+          <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '0.5px solid #ececea' }}>
+            <button onClick={() => openChat(askQ)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: '#eaf5ef', color: G, border: 'none', borderRadius: 22, padding: 12, fontSize: 14.5, fontWeight: 600, cursor: 'pointer', fontFamily: SANS }}>
+              <Ic n="spark" s={16} c={G} /> Preguntale a Pazque AI
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   // ── Vista HOME ────────────────────────────────────────────────────────────────
   const tono = t => t === 'alert' ? '#c0392b' : t === 'warn' ? '#b9770e' : '#1a8a3c';
   return (
@@ -283,7 +353,7 @@ function AsistentePage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '0 16px 14px' }}>
           {lentesFor(home?.role, L, fmt).map(l => (
-            <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: 14, cursor: 'pointer', fontFamily: SANS }}>
+            <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : l.view ? openData(l.view) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: 14, cursor: 'pointer', fontFamily: SANS }}>
               <div style={{ width: 36, height: 36, borderRadius: 10, background: '#eaf5ef', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic n={l.icon} s={20} c={G} /></div>
               <div style={{ fontSize: 14.5, fontWeight: 600, marginTop: 9 }}>{l.label}</div>
               <div style={{ fontSize: 12.5, color: '#6a6a68', marginTop: 2 }}>{home ? l.sub : <span className="sk" style={{ width: 54, height: 9, verticalAlign: 'middle' }} />}</div>

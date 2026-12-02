@@ -288,6 +288,42 @@ async function handleHome(req, res){
   } catch (e) { console.error('[copilot:home]', e.message); return res.status(500).json({ error: e.message }); }
 }
 
+// ── GET data: pantallas de DATOS (data-first, como Shopify). Lógica pura, sin IA. ──
+async function handleData(req, res, view){
+  const ctx = await resolveUser(req);
+  if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    const cache = makeCache(ctx);
+    if (view === 'clientes') {
+      const [clients, ventas, invoices] = await Promise.all([cache.clients(), cache.ventas(), cache.invoices()]);
+      const dM = deudaPorCliId(invoices), uM = ultimaCompra(ventas), now = Date.now();
+      const items = clients.map(c => { const u = uM[c.id]; const dias = u ? Math.floor((now - new Date(u).getTime()) / 86400000) : null; return { nombre: c.name, ciudad: c.ciudad || '', deuda: Math.round(dM[c.id] || 0), dias: dias, frio: dias === null || dias > 30 }; }).sort((a, b) => (b.dias == null ? 1e9 : b.dias) - (a.dias == null ? 1e9 : a.dias));
+      return res.status(200).json({ titulo: 'Clientes', total: clients.length, items });
+    }
+    if (view === 'cobranzas') {
+      const invoices = await cache.invoices(); const now = new Date();
+      const fs = invoices.filter(f => DEUDA.includes(f.status));
+      const porCli = {}; fs.forEach(f => { const k = f.cliente_nombre || '?'; if (!porCli[k]) porCli[k] = { cliente: k, deuda: 0, vencido: 0 }; porCli[k].deuda += saldo(f); if (f.fecha_venc && new Date(f.fecha_venc) < now) porCli[k].vencido += saldo(f); });
+      const items = Object.values(porCli).map(x => ({ cliente: x.cliente, deuda: Math.round(x.deuda), vencido: Math.round(x.vencido) })).sort((a, b) => b.deuda - a.deuda);
+      return res.status(200).json({ titulo: 'Cobranzas', total_deuda: items.reduce((s, x) => s + x.deuda, 0), items, vacio: invoices.length === 0 });
+    }
+    if (view === 'stock') {
+      const products = await cache.products();
+      const items = products.filter(p => Number(p.stock) <= Number(p.min_stock)).map(p => ({ nombre: p.name, stock: Number(p.stock), minimo: Number(p.min_stock), cero: Number(p.stock) === 0 })).sort((a, b) => a.stock - b.stock);
+      return res.status(200).json({ titulo: 'Stock a reponer', total_catalogo: products.length, items });
+    }
+    if (view === 'ventas') {
+      const vs = (await cache.ventas()).filter(v => v.estado !== 'cancelada');
+      const mesMap = {}; vs.forEach(v => { const k = String(v.creado_en || '').slice(0, 7); if (k) mesMap[k] = (mesMap[k] || 0) + Number(v.total || 0); });
+      const mensual = Object.entries(mesMap).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 6).map(e => ({ mes: e[0], monto: Math.round(e[1]) }));
+      const prodMap = {}; vs.forEach(v => (v.items || []).forEach(it => { const k = it.nombre || '?'; prodMap[k] = (prodMap[k] || 0) + Number(it.cantidad || 0) * Number(it.precioUnit || 0); }));
+      const top = Object.entries(prodMap).sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => ({ producto: e[0], monto: Math.round(e[1]) }));
+      return res.status(200).json({ titulo: 'Ventas', total_mes: Math.round(mesMap[new Date().toISOString().slice(0, 7)] || 0), mensual, top });
+    }
+    return res.status(400).json({ error: 'vista desconocida' });
+  } catch (e) { console.error('[copilot:data]', e.message); return res.status(500).json({ error: e.message }); }
+}
+
 // ── Loop con STREAMING (SSE): relaya el texto token a token al cliente ──────────
 // Para la PWA móvil: la respuesta "se escribe sola". Parsea el stream de Anthropic,
 // acumula los bloques tool_use (input como partial_json) y encadena las vueltas.
@@ -340,7 +376,7 @@ async function streamLoop(res, system, tools, cache, convo){
 export default async function handler(req, res){
   await setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method === 'GET') return handleHome(req, res);
+  if (req.method === 'GET') return (req.query && req.query.action === 'data') ? handleData(req, res, String(req.query.view || '')) : handleHome(req, res);
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI assistant not configured' });
 
