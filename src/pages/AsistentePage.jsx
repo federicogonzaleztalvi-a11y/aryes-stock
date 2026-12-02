@@ -179,8 +179,11 @@ function DataBody({ view, d, fmt }) {
   return null;
 }
 
-function AsistentePage() {
-  const [session, setSession] = useState(loadSession);
+function AsistentePage({ injectedSession, onExit } = {}) {
+  const [session, setSession] = useState(() => injectedSession || loadSession());
+  // En la app única la sesión la maneja el shell: al expirar (401) salimos vía onExit;
+  // en modo standalone (/asistente) seguimos mostrando el login propio.
+  const exit = useCallback(() => { if (onExit) onExit(); else setSession(null); }, [onExit]);
   const [home, setHome] = useState(null);
   const [view, setView] = useState('home'); // 'home' | 'chat'
   const token = tokenOf(session);
@@ -207,10 +210,10 @@ function AsistentePage() {
     if (!token) return;
     try {
       const r = await fetch('/api/copilot?action=home', { headers: { Authorization: 'Bearer ' + token } });
-      if (r.status === 401) { setSession(null); return; }
+      if (r.status === 401) { exit(); return; }
       const d = await r.json(); if (r.ok) setHome(d);
     } catch { /* red */ }
-  }, [token]);
+  }, [token, exit]);
   useEffect(() => { loadHome(); }, [loadHome]);
   useEffect(() => { try { localStorage.setItem(chatKey, JSON.stringify(msgs.slice(-40))); } catch { /* storage */ } }, [msgs, chatKey]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, view]);
@@ -224,7 +227,7 @@ function AsistentePage() {
     try {
       const r = await fetch('/api/copilot', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
         body: JSON.stringify({ messages: base.map(m => ({ role: m.r === 'u' ? 'user' : 'assistant', content: m.t })), stream: true }) });
-      if (r.status === 401) { fail('Tu sesión expiró. Volvé a ingresar.'); setBusy(false); setTimeout(() => setSession(null), 1200); return; }
+      if (r.status === 401) { fail('Tu sesión expiró. Volvé a ingresar.'); setBusy(false); setTimeout(() => exit(), 1200); return; }
       if (!r.ok || !r.body) { fail('No me pude conectar. Probá de nuevo.'); setBusy(false); return; }
       const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', err = '';
       for (;;) {
@@ -250,7 +253,7 @@ function AsistentePage() {
   const openData = async (v) => {
     setDataView(v); setData(null); setDataBusy(true); setView('data');
     try { const r = await fetch('/api/copilot?action=data&view=' + v, { headers: { Authorization: 'Bearer ' + token } });
-      if (r.status === 401) { setSession(null); return; } const d = await r.json(); if (r.ok) setData(d); }
+      if (r.status === 401) { exit(); return; } const d = await r.json(); if (r.ok) setData(d); }
     catch { /* red */ } finally { setDataBusy(false); }
   };
   // Voz: dictado por Web Speech API (español rioplatense). Al terminar, envía solo.

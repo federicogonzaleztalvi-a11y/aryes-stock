@@ -1,0 +1,117 @@
+// ── AppMovil — App móvil ÚNICA de Pazque (criterio Shopify) ───────────────────
+// Un solo ingreso. Según el ROL de quien se loguea, monta la cara correcta:
+//   • vendedor            → su flujo (cartera, pasar pedido, por visitar) = VendedorPage
+//   • admin/contador/operador → el overview + IA + briefing = AsistentePage
+// La IA, el briefing y el push son servicios COMPARTIDOS (ya role-aware en el
+// backend: /api/copilot filtra por org y por vendedor). Esto reemplaza las dos
+// apps separadas (/asistente del dueño y /vendedor); esas rutas seguirán andando
+// y pasarán a redirigir acá en el paso siguiente.
+//
+// El login resuelve el rol desde public.users (con fallback al user_metadata del
+// JWT, igual que el login del admin). La sesión única se guarda en
+// 'pazque-movil-session' y se INYECTA a la página hija (que saltea su login propio).
+import React, { useState, Suspense, lazy } from 'react';
+import { SB_URL, SKEY, getOrgId } from '../lib/constants.js';
+
+const AsistentePage = lazy(() => import('./AsistentePage.jsx'));
+const VendedorPage  = lazy(() => import('./VendedorPage.jsx'));
+
+const G = '#059669';
+const SANS = "'Inter', system-ui, -apple-system, sans-serif";
+const KEY = 'pazque-movil-session';
+
+function loadMovilSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (s && s.expiresAt != null && Date.now() > s.expiresAt) { localStorage.removeItem(KEY); return null; }
+    return s;
+  } catch { return null; }
+}
+
+// Login único: autentica contra Supabase y resuelve el rol (public.users + fallback
+// al metadata del JWT). Devuelve una sesión que sirve tanto al asistente como al
+// vendedor (el server scopea todo por el access_token; el vendedor además usa `org`).
+function MovilLogin({ onLogin }) {
+  const [email, setEmail] = useState(''); const [pass, setPass] = useState('');
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+
+  const handle = async (e) => {
+    e && e.preventDefault && e.preventDefault();
+    if (!email || !pass) { setErr('Ingresá tu email y contraseña.'); return; }
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST', headers: { apikey: SKEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password: pass }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.access_token) { setErr(d.error_description || d.message || 'Email o contraseña incorrectos.'); setBusy(false); return; }
+      // Resolver rol + org + nombre desde public.users; fallback al metadata del JWT.
+      let role = null, orgId = null, name = '', username = '';
+      try {
+        const uRes = await fetch(`${SB_URL}/rest/v1/users?email=eq.${encodeURIComponent(email.trim())}&select=role,org_id,name,username&limit=1`, {
+          headers: { apikey: SKEY, Authorization: 'Bearer ' + d.access_token },
+        });
+        const rows = uRes.ok ? await uRes.json() : [];
+        if (rows?.[0]) { role = rows[0].role; orgId = rows[0].org_id; name = rows[0].name || ''; username = rows[0].username || ''; }
+      } catch { /* sin fila → metadata */ }
+      const meta = d.user?.user_metadata || {};
+      role = role || meta.role || 'operador';
+      orgId = orgId || meta.org_id || getOrgId();
+      name = name || meta.nombre || (email.split('@')[0]);
+      const expiresAt = Date.now() + (d.expires_in || 3600) * 1000;
+      const session = {
+        access_token: d.access_token, refresh_token: d.refresh_token,
+        email: d.user?.email || email.trim(), role, name, username,
+        org: orgId, orgId, expiresAt,
+      };
+      try { localStorage.setItem(KEY, JSON.stringify(session)); } catch { /* storage bloqueado */ }
+      onLogin(session);
+    } catch { setErr('Error de conexión. Verificá tu internet.'); }
+    setBusy(false);
+  };
+
+  const inp = { width: '100%', fontFamily: SANS, fontSize: 16, color: '#1a1a18', background: '#fff', border: '1px solid #e2e2de', padding: '11px 12px', borderRadius: 8, boxSizing: 'border-box' };
+  return (
+    <div style={{ minHeight: '100dvh', background: '#f4f4f1', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, boxSizing: 'border-box', fontFamily: SANS }}>
+      <div style={{ width: '100%', maxWidth: 360 }}>
+        <div style={{ textAlign: 'center', marginBottom: 28 }}>
+          <img src="/pazque-logo.png" alt="Pazque" style={{ height: 26, objectFit: 'contain' }} onError={e => { e.target.style.display = 'none'; }} />
+          <div style={{ fontSize: 13, color: '#6a6a68', marginTop: 8 }}>Ingresá con tu usuario</div>
+        </div>
+        <div style={{ display: 'grid', gap: 13 }}>
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6a6a68', display: 'block', marginBottom: 5 }}>Email</label>
+            <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="tu@email.com" onKeyDown={e => e.key === 'Enter' && handle()} style={inp} />
+          </div>
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6a6a68', display: 'block', marginBottom: 5 }}>Contraseña</label>
+            <input type="password" value={pass} onChange={e => setPass(e.target.value)} placeholder="••••••••" onKeyDown={e => e.key === 'Enter' && handle()} style={inp} />
+          </div>
+          {err && <p style={{ fontSize: 12.5, color: '#dc2626', textAlign: 'center', margin: 0 }}>{err}</p>}
+          <button onClick={handle} disabled={busy} style={{ background: G, color: '#fff', border: 'none', fontFamily: SANS, fontSize: 14, fontWeight: 700, padding: '12px 22px', cursor: busy ? 'default' : 'pointer', width: '100%', opacity: busy ? 0.5 : 1, borderRadius: 50, marginTop: 4 }}>
+            {busy ? 'Ingresando…' : 'Ingresar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function AppMovil() {
+  const [session, setSession] = useState(loadMovilSession);
+  const logout = () => { try { localStorage.removeItem(KEY); } catch { /* */ } setSession(null); };
+
+  if (!session) return <MovilLogin onLogin={setSession} />;
+
+  const fallback = <div style={{ minHeight: '100dvh', background: '#f4f4f1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 28, height: 28, border: '3px solid ' + G, borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin .8s linear infinite' }} /><style>{'@keyframes spin{to{transform:rotate(360deg)}}'}</style></div>;
+
+  // El rol decide la cara. Vendedor → su flujo; el resto → overview + IA.
+  return (
+    <Suspense fallback={fallback}>
+      {session.role === 'vendedor'
+        ? <VendedorPage injectedSession={session} onExit={logout} />
+        : <AsistentePage injectedSession={session} onExit={logout} />}
+    </Suspense>
+  );
+}

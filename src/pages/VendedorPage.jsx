@@ -1025,8 +1025,8 @@ function BottomNav({ tab, setTab, visitarCount = 0 }) {
   );
 }
 
-export default function VendedorPage() {
-  const [session, setSession] = useState(() => loadSession());
+export default function VendedorPage({ injectedSession, onExit } = {}) {
+  const [session, setSession] = useState(() => injectedSession || loadSession());
   const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState('pedidos');
   const [verPedido, setVerPedido] = useState(null);
@@ -1079,10 +1079,11 @@ export default function VendedorPage() {
   }, [orgId]);
 
   const logout = useCallback(() => {
+    if (onExit) { onExit(); return; } // en la app única, el shell maneja la sesión
     localStorage.removeItem(SESSION_KEY);
     setSession(null);
     setSelected(null);
-  }, []);
+  }, [onExit]);
 
   if (!session) return <VendedorLogin onLogin={setSession} />;
   if (selected) return <PedidoCliente session={session} cliente={selected} onBack={() => setSelected(null)} />;

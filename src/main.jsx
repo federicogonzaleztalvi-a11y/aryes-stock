@@ -14,6 +14,7 @@ const CatalogoPage     = lazyWithRetry(() => import('./pages/CatalogoPage.jsx'))
 const PedidosPage      = lazyWithRetry(() => import('./pages/PedidosPage.jsx'));
 const VendedorPage     = lazyWithRetry(() => import('./pages/VendedorPage.jsx'));
 const AsistentePage    = lazyWithRetry(() => import('./pages/AsistentePage.jsx'));
+const AppMovil         = lazyWithRetry(() => import('./pages/AppMovil.jsx'));
 const RegisterPage     = lazyWithRetry(() => import('./pages/RegisterPage.jsx'));
 const LandingPage      = lazyWithRetry(() => import('./pages/LandingPage.jsx'));
 const UpgradePage      = lazyWithRetry(() => import('./pages/UpgradePage.jsx'));
@@ -451,6 +452,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/vendedor" element={<VendedorPage />} />
           {/* Asistente móvil del dueño — "Pazque en el bolsillo" (home server-fed + chat /api/copilot) */}
           <Route path="/asistente" element={<AsistentePage />} />
+          {/* App móvil ÚNICA (criterio Shopify): un login, el rol decide qué ve.
+              Reemplaza a /asistente y /vendedor (que seguirán andando y pasarán a
+              redirigir acá). vendedor → su flujo; resto → overview + IA. */}
+          <Route path="/app-movil" element={<AppMovil />} />
           {/* Driver mobile view — no auth required, reads from Supabase directly */}
           <Route path="/driver" element={<DriverView />} />
           {/* Public client delivery tracking — no auth */}
