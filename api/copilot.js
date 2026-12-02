@@ -271,10 +271,15 @@ async function handleHome(req, res){
     let activos = 0, frios = 0;
     clients.forEach(c => { const u = uM[c.id]; if (!u) { frios++; return; } (Math.floor((now - new Date(u).getTime()) / 86400000) > 30) ? frios++ : activos++; });
     const ventasMes = ventas.filter(v => v.estado !== 'cancelada' && (v.creado_en || '').startsWith(mes)).reduce((s, v) => s + Number(v.total || 0), 0);
+    // Briefing según el rol: cada quien ve lo suyo.
+    const bStock = (zero || low) ? { tono: 'warn', texto: zero ? (zero + ' producto' + (zero !== 1 ? 's' : '') + ' en cero' + (low ? ' · ' + low + ' bajo mínimo' : '')) : (low + ' producto' + (low !== 1 ? 's' : '') + ' bajo el mínimo') } : null;
+    const bDeuda = venc.length ? { tono: 'alert', texto: venc.length + ' factura' + (venc.length !== 1 ? 's' : '') + ' vencida' + (venc.length !== 1 ? 's' : '') + ' · $' + Math.round(vencMonto).toLocaleString('es-UY') } : null;
+    const bFrios = frios ? { tono: 'warn', texto: frios + ' cliente' + (frios !== 1 ? 's' : '') + ' sin comprar hace +30 días' } : null;
     const briefing = [];
-    if (zero || low) briefing.push({ tono: 'warn', texto: zero ? (zero + ' producto' + (zero !== 1 ? 's' : '') + ' en cero' + (low ? ' · ' + low + ' bajo mínimo' : '')) : (low + ' producto' + (low !== 1 ? 's' : '') + ' bajo el mínimo') });
-    if (venc.length) briefing.push({ tono: 'alert', texto: venc.length + ' factura' + (venc.length !== 1 ? 's' : '') + ' vencida' + (venc.length !== 1 ? 's' : '') + ' · $' + Math.round(vencMonto).toLocaleString('es-UY') });
-    if (frios) briefing.push({ tono: 'warn', texto: frios + ' cliente' + (frios !== 1 ? 's' : '') + ' sin comprar hace +30 días' });
+    if (ctx.role === 'operador') { if (bStock) briefing.push(bStock); }
+    else if (ctx.role === 'contador') { if (bDeuda) briefing.push(bDeuda); }
+    else if (ctx.role === 'vendedor') { if (bFrios) briefing.push(bFrios); }
+    else { if (bStock) briefing.push(bStock); if (bDeuda) briefing.push(bDeuda); if (bFrios) briefing.push(bFrios); }
     const nombre = (ctx.name || ctx.email.split('@')[0]).split(' ')[0];
     return res.status(200).json({ nombre, role: ctx.role, briefing, lentes: {
       clientes_total: clients.length, clientes_activos: activos, clientes_frios: frios,

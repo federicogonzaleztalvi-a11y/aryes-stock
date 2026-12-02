@@ -51,6 +51,28 @@ const CSS = `
 @keyframes pzb{0%,80%,100%{opacity:.3}40%{opacity:1}}
 `;
 
+// ── Íconos SVG (reemplazan emojis: crisp y consistentes, nivel Shopify) ─────────
+const ICONS = {
+  spark: 'M12 3l1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5z',
+  chevron: 'M9 6l6 6l-6 6',
+  back: 'M15 6l-6 6l6 6',
+  cash: 'M12 1v22 M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+  box: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z M3.3 7l8.7 5l8.7-5 M12 22V12',
+  users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
+  chart: 'M18 20V10 M12 20V4 M6 20v-6',
+  cart: 'M9 21a1 1 0 1 0 0-2a1 1 0 0 0 0 2z M20 21a1 1 0 1 0 0-2a1 1 0 0 0 0 2z M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6',
+  clipboard: 'M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2 M9 2h6a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z',
+  alert: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z M12 9v4 M12 17h.01',
+  mic: 'M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v4 M8 23h8',
+  stop: 'M7 7h10v10H7z',
+  up: 'M12 19V5 M5 12l7-7l7 7',
+  vol: 'M11 5L6 9H2v6h4l5 4V5z M15.5 8.5a5 5 0 0 1 0 7 M19.5 5a9 9 0 0 1 0 14',
+  voloff: 'M11 5L6 9H2v6h4l5 4V5z M22 9l-6 6 M16 9l6 6',
+};
+const Ic = ({ n, s = 22, c = 'currentColor', sw = 1.8 }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, display: 'block' }}><path d={ICONS[n] || ''} /></svg>
+);
+
 // ── Login propio (grant password → guarda 'aryes-session') ──────────────────────
 function Login({ onLogin }) {
   const [email, setEmail] = useState(''); const [pass, setPass] = useState('');
@@ -85,12 +107,27 @@ function Login({ onLogin }) {
   );
 }
 
-const LENTES = [
-  { k: 'cobranzas', icon: '💰', label: 'Cobranzas', q: '¿Quiénes me deben y cuánto es mi deuda vencida?' },
-  { k: 'stock', icon: '📦', label: 'Stock', q: '¿Qué productos tengo en cero o bajo el mínimo?' },
-  { k: 'clientes', icon: '👥', label: 'Clientes', q: '¿Qué clientes se enfriaron y cuáles son mis mejores clientes?' },
-  { k: 'ventas', icon: '📈', label: 'Ventas', q: '¿Cómo vengo de ventas este mes y cuáles son mis productos más vendidos?' },
-];
+// Lentes por ROL: cada quien ve sus accesos. El dueño ve todo; el vendedor su
+// cartera + pasar pedido; el contador cobranzas; el operador stock/depósito.
+function lentesFor(role, L, fmt) {
+  const cob = { k: 'cobranzas', icon: 'cash', label: 'Cobranzas', q: '¿Quiénes me deben y cuánto es mi deuda vencida?', sub: L.deuda_vencida_cant ? fmt(L.deuda_vencida_monto) + ' vencido' : 'al día' };
+  const stock = { k: 'stock', icon: 'box', label: 'Stock', q: '¿Qué productos tengo en cero o bajo el mínimo?', sub: L.stock_critico ? L.stock_critico + ' para reponer' : 'en orden' };
+  const clientes = { k: 'clientes', icon: 'users', label: 'Clientes', q: '¿Qué clientes se enfriaron y cuáles son mis mejores clientes?', sub: (L.clientes_activos || 0) + ' activos · ' + (L.clientes_frios || 0) + ' fríos' };
+  const ventas = { k: 'ventas', icon: 'chart', label: 'Ventas', q: '¿Cómo vengo de ventas este mes y cuáles son mis más vendidos?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' };
+  if (role === 'vendedor') return [
+    { k: 'cartera', icon: 'users', label: 'Mi cartera', q: '¿Qué clientes tengo y cuáles se enfriaron?', sub: (L.clientes_total || 0) + ' clientes' },
+    { k: 'visitar', icon: 'alert', label: 'Para visitar', q: '¿A qué clientes de mi cartera debería visitar o llamar hoy?', sub: (L.clientes_frios || 0) + ' sin comprar' },
+    { k: 'misventas', icon: 'chart', label: 'Mis ventas', q: '¿Cómo vengo de ventas este mes y qué vendí más?', sub: L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes' },
+    { k: 'pedido', icon: 'cart', label: 'Pasar pedido', link: '/vendedor', sub: 'nuevo pedido' },
+  ];
+  if (role === 'contador') return [cob,
+    { k: 'venc', icon: 'alert', label: 'Vencimientos', q: '¿Qué facturas vencen esta semana?', sub: L.deuda_vencida_cant ? L.deuda_vencida_cant + ' vencidas' : 'sin vencidos' },
+    ventas, clientes];
+  if (role === 'operador') return [stock,
+    { k: 'pedidos', icon: 'clipboard', label: 'Pedidos', q: '¿Qué pedidos tengo pendientes de preparar?', sub: 'a preparar' },
+    { k: 'repo', icon: 'box', label: 'Reposición', q: '¿Qué productos debería reponer según su ritmo de venta?', sub: L.stock_critico ? L.stock_critico + ' críticos' : 'en orden' }];
+  return [cob, stock, clientes, ventas];
+}
 
 function AsistentePage() {
   const [session, setSession] = useState(loadSession);
@@ -186,9 +223,9 @@ function AsistentePage() {
         <style>{CSS}</style>
         <div style={{ ...S.page, height: '100dvh' }}>
           <div style={{ ...S.head, borderBottom: '0.5px solid #ececea', paddingBottom: 12 }}>
-            <button onClick={() => { if (TTS) { try { window.speechSynthesis.cancel(); } catch { /* */ } } setView('home'); }} aria-label="Volver" style={{ background: 'none', border: 'none', fontSize: 24, color: G, cursor: 'pointer', padding: 0, lineHeight: 1 }}>‹</button>
+            <button onClick={() => { if (TTS) { try { window.speechSynthesis.cancel(); } catch { /* */ } } setView('home'); }} aria-label="Volver" style={{ background: 'none', border: 'none', color: G, cursor: 'pointer', padding: 4, lineHeight: 1 }}><Ic n="back" s={22} c={G} /></button>
             <div style={{ fontWeight: 600, fontSize: 16, flex: 1 }}>Pazque AI</div>
-            {TTS && <button onClick={toggleSpeak} aria-label={speak ? 'Silenciar' : 'Leer en voz alta'} style={{ background: 'none', border: 'none', fontSize: 19, cursor: 'pointer', color: speak ? G : '#b4b4b2', padding: 0 }}>{speak ? '🔊' : '🔇'}</button>}
+            {TTS && <button onClick={toggleSpeak} aria-label={speak ? 'Silenciar' : 'Leer en voz alta'} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>{speak ? <Ic n="vol" s={19} c={G} /> : <Ic n="voloff" s={19} c="#b4b4b2" />}</button>}
           </div>
           <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 6px', display: 'flex', flexDirection: 'column', gap: 11 }}>
             {msgs.length === 0 && <div style={{ color: '#9a9a98', fontSize: 14, textAlign: 'center', marginTop: 20 }}>Preguntame lo que necesites de tu negocio.</div>}
@@ -205,8 +242,8 @@ function AsistentePage() {
           <div style={{ display: 'flex', gap: 9, padding: '10px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '0.5px solid #ececea', background: '#f4f4f1', alignItems: 'center' }}>
             <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder={listening ? 'Escuchando…' : 'Preguntá a Pazque AI…'}
               style={{ flex: 1, padding: '12px 15px', fontSize: 16, border: '0.5px solid #e2e2de', borderRadius: 22, outline: 'none', background: '#fff' }} />
-            {SR && <button onClick={toggleVoice} aria-label={listening ? 'Detener dictado' : 'Dictar'} style={{ width: 44, height: 44, borderRadius: '50%', background: listening ? '#c0392b' : '#fff', color: listening ? '#fff' : G, border: '0.5px solid #e2e2de', fontSize: 18, cursor: 'pointer', flexShrink: 0 }}>{listening ? '■' : '🎤'}</button>}
-            <button onClick={() => send()} disabled={busy} aria-label="Enviar" style={{ width: 44, height: 44, borderRadius: '50%', background: G, color: '#fff', border: 'none', fontSize: 20, cursor: 'pointer', flexShrink: 0, opacity: busy ? .5 : 1 }}>↑</button>
+            {SR && <button onClick={toggleVoice} aria-label={listening ? 'Detener dictado' : 'Dictar'} style={{ width: 44, height: 44, borderRadius: '50%', background: listening ? '#c0392b' : '#fff', border: '0.5px solid #e2e2de', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{listening ? <Ic n="stop" s={16} c="#fff" /> : <Ic n="mic" s={18} c={G} />}</button>}
+            <button onClick={() => send()} disabled={busy} aria-label="Enviar" style={{ width: 44, height: 44, borderRadius: '50%', background: G, border: 'none', cursor: 'pointer', flexShrink: 0, opacity: busy ? .5 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic n="up" s={20} c="#fff" /></button>
           </div>
         </div>
       </>
@@ -229,7 +266,7 @@ function AsistentePage() {
 
         <div style={S.card}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: G, marginBottom: 10 }}>
-            <span>✦</span> Pazque AI · para atender hoy
+<Ic n="spark" s={14} c={G} /> Pazque AI · para atender hoy
           </div>
           {!home ? <div style={{ color: '#9a9a98', fontSize: 14 }}>Mirando tu negocio…</div>
             : (home.briefing || []).length === 0 ? <div style={{ color: '#1a8a3c', fontSize: 14 }}>✓ Todo en orden por ahora.</div>
@@ -237,30 +274,24 @@ function AsistentePage() {
               <div key={i} onClick={() => openChat('Contame más sobre: ' + b.texto)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none', cursor: 'pointer' }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: tono(b.tono), flexShrink: 0 }} />
                 <span style={{ fontSize: 14.5, flex: 1 }} dangerouslySetInnerHTML={{ __html: md(b.texto).replace(/^<p>|<\/p>$/g, '') }} />
-                <span style={{ color: '#c3c3c0', fontSize: 18 }}>›</span>
+                <Ic n="chevron" s={16} c="#c3c3c0" />
               </div>
             ))}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '0 16px 14px' }}>
-          {LENTES.map(l => {
-            const sub = l.k === 'cobranzas' ? (L.deuda_vencida_cant ? fmt(L.deuda_vencida_monto) + ' vencido' : 'al día')
-              : l.k === 'stock' ? (L.stock_critico ? L.stock_critico + ' para reponer' : 'en orden')
-              : l.k === 'clientes' ? ((L.clientes_activos || 0) + ' activos · ' + (L.clientes_frios || 0) + ' fríos')
-              : (L.ventas_mes ? fmt(L.ventas_mes) + ' este mes' : 'este mes');
-            return (
-              <button key={l.k} onClick={() => openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: '13px 14px', cursor: 'pointer', fontFamily: SANS }}>
-                <div style={{ fontSize: 20 }}>{l.icon}</div>
-                <div style={{ fontSize: 14.5, fontWeight: 600, marginTop: 6 }}>{l.label}</div>
-                <div style={{ fontSize: 12.5, color: '#6a6a68', marginTop: 1 }}>{home ? sub : '…'}</div>
-              </button>
-            );
-          })}
+          {lentesFor(home?.role, L, fmt).map(l => (
+            <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: 14, cursor: 'pointer', fontFamily: SANS }}>
+              <div style={{ width: 36, height: 36, borderRadius: 10, background: '#eaf5ef', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic n={l.icon} s={20} c={G} /></div>
+              <div style={{ fontSize: 14.5, fontWeight: 600, marginTop: 9 }}>{l.label}</div>
+              <div style={{ fontSize: 12.5, color: '#6a6a68', marginTop: 1 }}>{home ? l.sub : '…'}</div>
+            </button>
+          ))}
         </div>
 
         <div style={{ marginTop: 'auto', padding: '8px 16px calc(18px + env(safe-area-inset-bottom))' }}>
           <button onClick={() => openChat()} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, background: G, color: '#fff', border: 'none', borderRadius: 24, padding: '14px 18px', fontSize: 15.5, fontWeight: 600, cursor: 'pointer', fontFamily: SANS }}>
-            <span style={{ fontSize: 18 }}>✦</span> Preguntale a Pazque AI
+<Ic n="spark" s={18} c="#fff" /> Preguntale a Pazque AI
           </button>
         </div>
       </div>
