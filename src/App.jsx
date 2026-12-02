@@ -1206,198 +1206,7 @@ const _QUICK = {
   vendedor: ['¿Qué hay disponible?','Precios de productos','Mis ventas recientes','¿Qué puedo vender?'],
 };
 
-// _buildCtx (volcado de datos al prompt) quedó reemplazado por el tool-use del copiloto
-// (ver _runTool / _toolDefs más abajo): ahora el modelo consulta a demanda, sin tope.
-
-
-// ── Copiloto tool-use: el modelo consulta el negocio A DEMANDA con herramientas ──
-// Corren en el browser sobre los datos que la app ya tiene cargados (ya vienen
-// scopeados por rol desde AppContext), así el prompt queda chico y escala a cualquier
-// tamaño de negocio sin volcar todo ni topes arbitrarios.
-const _ESTADOS_DEUDA=['emitida','cobrado_parcial'];
-function _deudaCfe(f){return Number(f.saldoPendiente||f.total||0);}
-function _mapDeudaPorClienteId(cfes){
-  const m={};
-  (cfes||[]).forEach(function(f){
-    if(!_ESTADOS_DEUDA.includes(f.status))return;
-    const k=f.clienteId||f.clienteNombre||'?';
-    m[k]=(m[k]||0)+_deudaCfe(f);
-  });
-  return m;
-}
-function _ultimaCompraPorCliente(ventas){
-  const m={};
-  (ventas||[]).forEach(function(v){
-    if(v.estado==='cancelada')return;
-    const k=v.clienteId; if(!k)return;
-    const d=v.creadoEn||v.fechaEntrega||'';
-    if(!m[k]||d>m[k])m[k]=d;
-  });
-  return m;
-}
-function _inRange(dateStr,desde,hasta){
-  if(!dateStr)return false;
-  const d=String(dateStr).slice(0,10);
-  if(desde&&d<desde)return false;
-  if(hasta&&d>hasta)return false;
-  return true;
-}
-function _nombreLista(priceListas,id){
-  const l=(priceListas||[]).find(function(x){return x.id===id;});
-  return l?l.nombre:(id||'');
-}
-
-// Ejecuta una herramienta sobre los datos en memoria y devuelve un resultado compacto.
-function _runTool(name,input,data){
-  input=input||{};
-  const {products,clientes,ventas,cfes,orders}=data;
-  const hoy=new Date().toISOString().slice(0,10);
-  const mes=hoy.slice(0,7);
-  try{
-    if(name==='kpis_generales'){
-      const low=(products||[]).filter(function(p){return Number(p.stock)<=Number(p.minStock);});
-      const zero=(products||[]).filter(function(p){return Number(p.stock)===0;});
-      const vMes=(ventas||[]).filter(function(v){return v.estado!=='cancelada'&&(v.creadoEn||'').startsWith(mes);});
-      const vHoy=(ventas||[]).filter(function(v){return v.estado!=='cancelada'&&(v.creadoEn||'').startsWith(hoy);});
-      const deudaM=_mapDeudaPorClienteId(cfes);
-      const venc=(cfes||[]).filter(function(f){return _ESTADOS_DEUDA.includes(f.status)&&f.fechaVenc&&new Date(f.fechaVenc)<new Date();});
-      return {productos_total:(products||[]).length,en_cero:zero.length,bajo_minimo:low.length,
-        clientes_total:(clientes||[]).length,
-        ventas_hoy_monto:vHoy.reduce(function(s,v){return s+Number(v.total||0);},0),ventas_hoy_cant:vHoy.length,
-        ventas_mes_monto:vMes.reduce(function(s,v){return s+Number(v.total||0);},0),ventas_mes_cant:vMes.length,
-        pedidos_pendientes:(orders||[]).filter(function(o){return o.estado==='pendiente';}).length,
-        deuda_total:Object.values(deudaM).reduce(function(s,x){return s+x;},0),
-        facturas_vencidas:venc.length,monto_vencido:venc.reduce(function(s,f){return s+_deudaCfe(f);},0)};
-    }
-    if(name==='buscar_clientes'){
-      const q=String(input.query||'').toLowerCase().trim();
-      const lim=Math.min(Number(input.limit)||20,60);
-      const deudaM=_mapDeudaPorClienteId(cfes);
-      const ultM=_ultimaCompraPorCliente(ventas);
-      let res=(clientes||[]).filter(function(c){
-        if(!q)return true;
-        return [c.nombre,c.rut,c.ciudad,c.contacto,c.email,c.codigo].some(function(f){return String(f||'').toLowerCase().includes(q);});
-      });
-      if(input.con_deuda)res=res.filter(function(c){return (deudaM[c.id]||0)>0;});
-      const total=res.length;
-      res=res.slice(0,lim).map(function(c){return {id:c.id,nombre:c.nombre,tipo:c.tipo,ciudad:c.ciudad,telefono:c.telefono,
-        cond_pago:c.condPago,limite_credito:c.limiteCredito,lista:_nombreLista(data.priceListas,c.listaId),
-        vendedor_id:c.vendedorId||'',deuda:deudaM[c.id]||0,ultima_compra:ultM[c.id]||null};});
-      return {total_encontrados:total,mostrados:res.length,clientes:res};
-    }
-    if(name==='resumen_deuda'){
-      const min=Number(input.min)||0;
-      const top=Math.min(Number(input.top)||20,60);
-      const now=new Date();
-      let facturas=(cfes||[]).filter(function(f){return _ESTADOS_DEUDA.includes(f.status);});
-      if(input.solo_vencidas)facturas=facturas.filter(function(f){return f.fechaVenc&&new Date(f.fechaVenc)<now;});
-      const porCli={};
-      facturas.forEach(function(f){const k=f.clienteNombre||f.clienteId||'?';porCli[k]=(porCli[k]||0)+_deudaCfe(f);});
-      const top_deudores=Object.entries(porCli).filter(function(e){return e[1]>=min;}).sort(function(a,b){return b[1]-a[1];}).slice(0,top).map(function(e){return {cliente:e[0],deuda:e[1]};});
-      const venc=(cfes||[]).filter(function(f){return _ESTADOS_DEUDA.includes(f.status)&&f.fechaVenc&&new Date(f.fechaVenc)<now;});
-      return {deuda_total:facturas.reduce(function(s,f){return s+_deudaCfe(f);},0),facturas_con_saldo:facturas.length,
-        facturas_vencidas:venc.length,monto_vencido:venc.reduce(function(s,f){return s+_deudaCfe(f);},0),top_deudores:top_deudores};
-    }
-    if(name==='ventas_resumen'){
-      const top=Math.min(Number(input.top)||20,60);
-      const agr=input.agrupar_por||'mes';
-      let vs=(ventas||[]).filter(function(v){return v.estado!=='cancelada';});
-      if(input.desde||input.hasta)vs=vs.filter(function(v){return _inRange(v.creadoEn,input.desde,input.hasta);});
-      const grupos={};
-      if(agr==='cliente'){vs.forEach(function(v){const k=v.clienteNombre||'?';grupos[k]=(grupos[k]||0)+Number(v.total||0);});}
-      else if(agr==='producto'){vs.forEach(function(v){(v.items||[]).forEach(function(it){const k=it.nombre||'?';grupos[k]=(grupos[k]||0)+Number(it.cantidad||0)*Number(it.precioUnit||0);});});}
-      else {vs.forEach(function(v){const k=String(v.creadoEn||'').slice(0,7)||'?';grupos[k]=(grupos[k]||0)+Number(v.total||0);});}
-      const detalle=Object.entries(grupos).sort(function(a,b){return b[1]-a[1];}).slice(0,top).map(function(e){return {clave:e[0],monto:Math.round(e[1]*100)/100};});
-      return {cantidad_ventas:vs.length,total_monto:Math.round(vs.reduce(function(s,v){return s+Number(v.total||0);},0)*100)/100,agrupado_por:agr,detalle:detalle};
-    }
-    if(name==='productos_mas_vendidos'){
-      const top=Math.min(Number(input.top)||15,50);
-      const por=input.por==='importe'?'importe':'cantidad';
-      let vs=(ventas||[]).filter(function(v){return v.estado!=='cancelada';});
-      if(input.desde||input.hasta)vs=vs.filter(function(v){return _inRange(v.creadoEn,input.desde,input.hasta);});
-      const acc={};
-      vs.forEach(function(v){(v.items||[]).forEach(function(it){
-        const k=it.nombre||'?';
-        acc[k]=(acc[k]||0)+(por==='importe'?Number(it.cantidad||0)*Number(it.precioUnit||0):Number(it.cantidad||0));
-      });});
-      const ranking=Object.entries(acc).sort(function(a,b){return b[1]-a[1];}).slice(0,top).map(function(e){var o={producto:e[0]};o[por]=Math.round(e[1]*100)/100;return o;});
-      return {criterio:por,ranking:ranking};
-    }
-    if(name==='stock_estado'){
-      const filtro=input.filtro||'todos';
-      const q=String(input.query||'').toLowerCase().trim();
-      const lim=Math.min(Number(input.limit)||40,80);
-      let ps=(products||[]);
-      if(filtro==='cero')ps=ps.filter(function(p){return Number(p.stock)===0;});
-      else if(filtro==='bajo_minimo')ps=ps.filter(function(p){return Number(p.stock)<=Number(p.minStock);});
-      if(q)ps=ps.filter(function(p){return [p.name,p.brand,p.category].some(function(f){return String(f||'').toLowerCase().includes(q);});});
-      const total=ps.length;
-      const lista=ps.slice(0,lim).map(function(p){return {nombre:p.name,marca:p.brand,categoria:p.category,stock:p.stock,minimo:p.minStock,precio:p.precioVenta,costo:p.unitCost,unidad:p.unit};});
-      return {total_encontrados:total,mostrados:lista.length,productos:lista};
-    }
-    if(name==='clientes_inactivos'){
-      const dias=Number(input.dias)||30;
-      const lim=Math.min(Number(input.limit)||30,60);
-      const ultM=_ultimaCompraPorCliente(ventas);
-      const deudaM=_mapDeudaPorClienteId(cfes);
-      const now=Date.now();
-      const res=(clientes||[]).map(function(c){
-        const u=ultM[c.id];
-        const diasSin=u?Math.floor((now-new Date(u).getTime())/86400000):null;
-        return {id:c.id,nombre:c.nombre,ultima_compra:u||null,dias_sin_comprar:diasSin,deuda:deudaM[c.id]||0};
-      }).filter(function(x){return x.dias_sin_comprar===null||x.dias_sin_comprar>=dias;})
-        .sort(function(a,b){return (b.dias_sin_comprar||99999)-(a.dias_sin_comprar||99999);})
-        .slice(0,lim);
-      return {dias_umbral:dias,total:res.length,clientes:res};
-    }
-    if(name==='rentabilidad'){
-      const por=input.por||'global';
-      const top=Math.min(Number(input.top)||15,50);
-      const costMap={};
-      (products||[]).forEach(function(p){const c=Number(p.unitCost||0);costMap[p.id]=c;costMap[p.name]=c;});
-      let vs=(ventas||[]).filter(function(v){return v.estado!=='cancelada';});
-      if(input.desde||input.hasta)vs=vs.filter(function(v){return _inRange(v.creadoEn,input.desde,input.hasta);});
-      const lineRev=function(it){return Number(it.cantidad||0)*Number(it.precioUnit||0);};
-      const lineCost=function(it){var c=Number(it.costoUnit||0);if(!c)c=Number(costMap[it.productoId]||costMap[it.nombre]||0);return c*Number(it.cantidad||0);};
-      if(por==='producto'||por==='cliente'){
-        const acc={};
-        vs.forEach(function(v){(v.items||[]).forEach(function(it){
-          const k=por==='cliente'?(v.clienteNombre||'?'):(it.nombre||'?');
-          if(!acc[k])acc[k]={ingreso:0,costo:0};
-          acc[k].ingreso+=lineRev(it);acc[k].costo+=lineCost(it);
-        });});
-        const detalle=Object.entries(acc).map(function(e){var m=e[1].ingreso-e[1].costo;return {clave:e[0],ingreso:Math.round(e[1].ingreso),margen:Math.round(m),margen_pct:e[1].ingreso?Math.round(m/e[1].ingreso*1000)/10:null};})
-          .sort(function(a,b){return b.margen-a.margen;}).slice(0,top);
-        return {agrupado_por:por,con_costo_cargado:(products||[]).some(function(p){return Number(p.unitCost||0)>0;}),detalle:detalle};
-      }
-      let ing=0,cos=0;
-      vs.forEach(function(v){(v.items||[]).forEach(function(it){ing+=lineRev(it);cos+=lineCost(it);});});
-      const m=ing-cos;
-      return {ingreso_total:Math.round(ing),costo_total:Math.round(cos),margen_total:Math.round(m),margen_pct:ing?Math.round(m/ing*1000)/10:null,aviso:cos===0?'No hay costos cargados en los productos, no se puede calcular el margen con precision.':undefined};
-    }
-    return {error:'Herramienta desconocida: '+name};
-  }catch(e){
-    return {error:'Error ejecutando '+name+': '+(e&&e.message)};
-  }
-}
-
-// Schemas de herramientas (formato Anthropic), subset segun rol del usuario.
-function _toolDefs(role){
-  const T={
-    kpis_generales:{name:'kpis_generales',description:'Numeros clave del negocio hoy: total de productos, en cero, bajo minimo, clientes, ventas de hoy y del mes, pedidos pendientes, deuda total y vencida. Usar para una foto rapida del estado.',input_schema:{type:'object',properties:{}}},
-    buscar_clientes:{name:'buscar_clientes',description:'Busca clientes por nombre, RUT, ciudad, contacto o codigo. Devuelve ficha compacta con deuda actual, ultima compra, lista, condicion de pago y vendedor. Usar para responder sobre un cliente puntual o para obtener los IDs exactos antes de un cambio masivo.',input_schema:{type:'object',properties:{query:{type:'string',description:'texto a buscar; vacio = todos'},con_deuda:{type:'boolean',description:'solo clientes con deuda > 0'},limit:{type:'number'}}}},
-    resumen_deuda:{name:'resumen_deuda',description:'Resumen de cuentas por cobrar: deuda total, facturas con saldo, vencidas y monto vencido, y ranking de mayores deudores. Filtros por monto minimo o solo vencidas.',input_schema:{type:'object',properties:{min:{type:'number',description:'deuda minima por cliente'},solo_vencidas:{type:'boolean'},top:{type:'number'}}}},
-    ventas_resumen:{name:'ventas_resumen',description:'Resumen de ventas en un rango de fechas (formato YYYY-MM-DD), con total y desglose agrupado por mes, cliente o producto. Sin fechas = todo el historico.',input_schema:{type:'object',properties:{desde:{type:'string'},hasta:{type:'string'},agrupar_por:{type:'string',enum:['mes','cliente','producto']},top:{type:'number'}}}},
-    productos_mas_vendidos:{name:'productos_mas_vendidos',description:'Ranking de productos mas vendidos en un rango de fechas, por cantidad o por importe.',input_schema:{type:'object',properties:{desde:{type:'string'},hasta:{type:'string'},por:{type:'string',enum:['cantidad','importe']},top:{type:'number'}}}},
-    stock_estado:{name:'stock_estado',description:'Estado de inventario: filtrar productos en cero, bajo el minimo, o todos; con busqueda opcional por nombre/marca/categoria.',input_schema:{type:'object',properties:{filtro:{type:'string',enum:['cero','bajo_minimo','todos']},query:{type:'string'},limit:{type:'number'}}}},
-    clientes_inactivos:{name:'clientes_inactivos',description:'Clientes que no compran hace mas de N dias (o nunca compraron), ordenados por dias sin comprar, con su deuda. Usar para detectar clientes que se enfriaron.',input_schema:{type:'object',properties:{dias:{type:'number'},limit:{type:'number'}}}},
-    rentabilidad:{name:'rentabilidad',description:'Rentabilidad y margenes: ingreso, costo y margen (en $ y en %). Agrupado global, por producto o por cliente, en un rango de fechas opcional. Usa el costo cargado de cada producto; si no hay costos, lo avisa. Usar para "que me deja mas plata", margenes, productos/clientes mas rentables.',input_schema:{type:'object',properties:{por:{type:'string',enum:['global','producto','cliente']},desde:{type:'string'},hasta:{type:'string'},top:{type:'number'}}}},
-  };
-  if(role==='vendedor')return [T.buscar_clientes,T.clientes_inactivos,T.ventas_resumen,T.productos_mas_vendidos,T.kpis_generales];
-  if(role==='contador')return [T.resumen_deuda,T.buscar_clientes,T.ventas_resumen,T.rentabilidad,T.kpis_generales];
-  if(role==='operador')return [T.stock_estado,T.kpis_generales];
-  return Object.values(T);
-}
+// El tool-use del copiloto vive ahora en el backend (api/copilot.js), server-side.
 
 // Markdown mínimo → HTML para las respuestas del copiloto (negritas, títulos, listas, tablas).
 function _mdEscape(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -1528,56 +1337,23 @@ function AIChatFloat({session,products,orders,movements,clientes,ventas,cfes,cob
     const next=[...msgs,{r:'u',t:text}];
     setMsgs(next);setBusy(true);
     try{
-      // Tool-use: el copiloto consulta el negocio A DEMANDA con herramientas (ver _runTool),
-      // en vez de recibir todo volcado en el prompt. Los datos ya vienen scopeados por rol.
-      const _toolData={products,clientes,ventas,cfes,cobros,orders,movements,priceListas};
-      const _chatUsers = JSON.parse(localStorage.getItem('aryes-users')||'[]');
-      const _ce=session?.email||'';
-      const _cu=_chatUsers.find(u=>u.username===_ce||u.username===_ce.split('@')[0]||_ce===u.username+'@'+_ce.split('@')[1]);
-      const chatUserName = _cu?.name || (_ce.split('@')[0]).split('.').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ') || 'usuario';
-      const chatUserRole = _cu?.role || role || 'operador';
-      const permisosCambios = chatUserRole==='admin'
-        ? 'Podes proponer cambios masivos (asignar listas, vendedores, condicion de pago, zona). SIEMPRE describe exactamente que vas a cambiar y cuantos registros afecta, y espera confirmacion explicita antes de indicar que ejecute. Nunca ejecutes sin confirmacion.'
-        : chatUserRole==='vendedor'
-        ? 'SOLO podes consultar y sugerir acciones sobre los clientes asignados a este vendedor. NO podes proponer cambios masivos ni modificar datos de otros vendedores.'
-        : chatUserRole==='contador'
-        ? 'SOLO podes consultar datos financieros, generar reportes y exportar Excel. NO podes proponer ni ejecutar cambios en clientes, productos o configuracion.'
-        : 'Podes consultar stock, ventas y clientes. Podes sugerir acciones operativas pero NO podes proponer cambios masivos en datos maestros.';
-      const sys='Sos Pazque AI, el copiloto inteligente de esta distribuidora.\n\nUSUARIO ACTUAL: '+chatUserName+' (Rol: '+chatUserRole+')\n\nPERMISOS:\n'+permisosCambios+'\n\nCOMO TRABAJAS:\n- Tenes HERRAMIENTAS para consultar el negocio en tiempo real (clientes, deuda, ventas, stock, productos). USALAS para responder con datos reales.\n- NUNCA inventes numeros ni nombres. Si necesitas un dato, llama a la herramienta que corresponde; si aun asi no esta, decilo.\n- Podes encadenar varias herramientas antes de responder (ej: buscar un cliente y despues ver su deuda).\n\nREGLAS:\n1. Dirigite al usuario por su nombre de pila ('+chatUserName.split(' ')[0]+') con naturalidad; NO hace falta repetirlo en cada mensaje ni arrancar siempre con su nombre.\n2. Responde en espanol rioplatense, conciso y directo. Max 200 palabras salvo informes.\n3. Se proactivo: si ves stock critico, deuda alta u oportunidades, mencionalas.\n4. Siempre termina con una pregunta o sugerencia de accion concreta.\n5. Si el usuario pide algo fuera de sus permisos, explicale amablemente que no tenes autorizacion para eso con su rol.\n\nEXPORTAR EXCEL: si el usuario pide exportar o descargar datos, responde con este bloque (podes poner texto antes):\n[EXCEL:{"titulo":"nombre","columnas":["Col1","Col2"],"filas":[["v1","v2"]]}]\n\nCAMBIOS MASIVOS (solo admin): si el usuario pide ejecutar un cambio masivo y tenes permiso, PRIMERO busca los clientes afectados con buscar_clientes para obtener sus IDs exactos, describi en texto que vas a cambiar y a cuantos afecta, y responde con este bloque (podes poner texto ANTES):\n[ACCION:{"tipo":"asignar_lista|asignar_vendedor|asignar_cond_pago|asignar_zona|asignar_tipo","campo_bd":"lista_id|vendedor_id|cond_pago|zona_entrega|type","valor":"el_valor_a_asignar","valor_nombre":"nombre_legible","filtro_descripcion":"a quien afecta","clientes_ids":["id1","id2"]}]\n- NUNCA generes el bloque ACCION si el rol del usuario no es admin. Si el filtro no esta claro o no hay clientes que matcheen, pregunta antes.\n- Para asignar_cond_pago: valores validos contado/credito_15/credito_30/credito_60/credito_90.';
-      const herramientas=_toolDefs(chatUserRole);
-
-      // Loop agéntico: el modelo pide herramientas, las corremos localmente y le devolvemos
-      // el resultado, hasta que responde en texto. Máx 6 vueltas para no colgarse.
-      const callChat=async(body)=>{
-        const doFetch=()=>{
-          const tok=(()=>{try{return JSON.parse(localStorage.getItem('aryes-session')||'null')?.access_token||'';}catch{return '';}})();
-          const controller=new AbortController();
-          const timeout=setTimeout(()=>controller.abort(),60000);
-          return fetch('/api/chat',{signal:controller.signal,method:'POST',
-            headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
-            body:JSON.stringify(body)}).finally(()=>clearTimeout(timeout));
-        };
-        let r=await doFetch();
-        if(r.status===401){const ns=await refreshSession();if(ns)r=await doFetch();}
-        return {r,d:await r.json()};
+      // Tool-use SERVER-SIDE: el backend (api/copilot.js) resuelve org+rol desde el
+      // token, consulta Supabase scopeado y corre el loop agéntico. El front sólo manda
+      // los mensajes y recibe la respuesta final (escala sin bajar datos al navegador).
+      const callCopilot=()=>{
+        const tok=(()=>{try{return JSON.parse(localStorage.getItem('aryes-session')||'null')?.access_token||'';}catch{return '';}})();
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),90000);
+        return fetch('/api/copilot',{signal:controller.signal,method:'POST',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
+          body:JSON.stringify({messages:next.map(m=>({role:m.r==='u'?'user':'assistant',content:m.t}))})}).finally(()=>clearTimeout(timeout));
       };
-      const convo=next.map(m=>({role:m.r==='u'?'user':'assistant',content:m.t}));
-      let raw='';
-      for(let iter=0;iter<6;iter++){
-        const {r,d}=await callChat({model:'claude-sonnet-4-6',max_tokens:1200,system:sys,tools:herramientas,messages:convo});
-        if(r.status===401){setMsgs(p=>[...p,{r:'a',t:'Tu sesión expiró. Por favor recargá la página e ingresá de nuevo.'}]);setBusy(false);return;}
-        if(!r.ok||d.error){setMsgs(p=>[...p,{r:'a',t:'Error al conectar con el asistente: '+(d.error||r.status)+'. Intentá de nuevo.'}]);setBusy(false);return;}
-        const blocks=d.content||[];
-        if(d.stop_reason==='tool_use'){
-          convo.push({role:'assistant',content:blocks});
-          const toolResults=blocks.filter(b=>b.type==='tool_use').map(b=>({type:'tool_result',tool_use_id:b.id,content:JSON.stringify(_runTool(b.name,b.input,_toolData))}));
-          convo.push({role:'user',content:toolResults});
-          continue;
-        }
-        raw=blocks.filter(b=>b.type==='text').map(b=>b.text).join('\n').trim();
-        break;
-      }
-      if(!raw)raw='Hice varias consultas pero no llegué a cerrar una respuesta. Probá reformular la pregunta.';
+      let r=await callCopilot();
+      if(r.status===401){const ns=await refreshSession();if(ns)r=await callCopilot();}
+      const d=await r.json();
+      if(r.status===401){setMsgs(p=>[...p,{r:'a',t:'Tu sesión expiró. Por favor recargá la página e ingresá de nuevo.'}]);setBusy(false);return;}
+      if(!r.ok||d.error){setMsgs(p=>[...p,{r:'a',t:'Error al conectar con el asistente: '+(d.error||r.status)+'. Intentá de nuevo.'}]);setBusy(false);return;}
+      const raw=d.text||'No pude procesar la respuesta.';
       // Detectar si la respuesta es un Excel
       const excelMatch=raw.match(/\[EXCEL:(\{[\s\S]*\})\]/);
       if(excelMatch){
