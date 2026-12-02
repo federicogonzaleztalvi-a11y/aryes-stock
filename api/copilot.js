@@ -232,7 +232,7 @@ function buildSystem(ctx){
     '- NUNCA inventes numeros ni nombres. Si no tenes un dato, llama a la herramienta; si aun asi no esta, decilo.\n' +
     '- Podes encadenar varias herramientas antes de responder.\n\n' +
     'REGLAS:\n1. Dirigite al usuario por su nombre de pila (' + nombre + ') con naturalidad; no lo repitas en cada mensaje.\n' +
-    '2. Responde en espanol rioplatense, conciso y directo. Max 200 palabras salvo informes.\n' +
+    '2. Responde en espanol rioplatense, conciso y directo. Max 200 palabras salvo informes. Evita los emojis: manten un tono sobrio y profesional.\n' +
     '3. Se proactivo: si ves stock critico, deuda alta u oportunidades, mencionalas.\n' +
     '4. Siempre termina con una pregunta o sugerencia de accion concreta.\n' +
     '5. Si piden algo fuera de tus permisos, explicalo amablemente.\n\n' +

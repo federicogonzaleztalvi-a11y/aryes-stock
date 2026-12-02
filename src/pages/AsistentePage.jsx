@@ -49,6 +49,8 @@ const CSS = `
 .pz-md .bq{border-left:3px solid #d8d8d4;padding:2px 0 2px 9px;margin:5px 0;color:#55554f}
 .pz-md hr{border:none;border-top:1px solid #e2e2de;margin:8px 0}
 @keyframes pzb{0%,80%,100%{opacity:.3}40%{opacity:1}}
+.sk{background:linear-gradient(90deg,#edece9 25%,#f6f6f3 50%,#edece9 75%);background-size:200% 100%;animation:shim 1.3s ease infinite;border-radius:6px;display:inline-block}
+@keyframes shim{to{background-position:-200% 0}}
 `;
 
 // ── Íconos SVG (reemplazan emojis: crisp y consistentes, nivel Shopify) ─────────
@@ -265,10 +267,10 @@ function AsistentePage() {
         </div>
 
         <div style={S.card}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: G, marginBottom: 10 }}>
-<Ic n="spark" s={14} c={G} /> Pazque AI · para atender hoy
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#8a8a86', letterSpacing: .2, marginBottom: 10 }}>
+            <Ic n="spark" s={14} c={G} /> Pazque AI · para atender hoy
           </div>
-          {!home ? <div style={{ color: '#9a9a98', fontSize: 14 }}>Mirando tu negocio…</div>
+          {!home ? <div><div className="sk" style={{ width: '70%', height: 13, marginBottom: 9 }} /><div className="sk" style={{ width: '45%', height: 13 }} /></div>
             : (home.briefing || []).length === 0 ? <div style={{ color: '#1a8a3c', fontSize: 14 }}>✓ Todo en orden por ahora.</div>
             : home.briefing.map((b, i) => (
               <div key={i} onClick={() => openChat('Contame más sobre: ' + b.texto)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none', cursor: 'pointer' }}>
@@ -284,7 +286,7 @@ function AsistentePage() {
             <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: 14, cursor: 'pointer', fontFamily: SANS }}>
               <div style={{ width: 36, height: 36, borderRadius: 10, background: '#eaf5ef', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic n={l.icon} s={20} c={G} /></div>
               <div style={{ fontSize: 14.5, fontWeight: 600, marginTop: 9 }}>{l.label}</div>
-              <div style={{ fontSize: 12.5, color: '#6a6a68', marginTop: 1 }}>{home ? l.sub : '…'}</div>
+              <div style={{ fontSize: 12.5, color: '#6a6a68', marginTop: 2 }}>{home ? l.sub : <span className="sk" style={{ width: 54, height: 9, verticalAlign: 'middle' }} />}</div>
             </button>
           ))}
         </div>
