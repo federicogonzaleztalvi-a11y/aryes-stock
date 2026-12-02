@@ -9,6 +9,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { SB_URL, SKEY } from '../lib/constants.js';
 import PedidosPage from './PedidosPage.jsx';
+import CopilotChat from '../components/CopilotChat.jsx';
 
 const G = '#059669';
 const SANS = "'Inter', system-ui, -apple-system, sans-serif";
@@ -1021,6 +1022,30 @@ function BottomNav({ tab, setTab, visitarCount = 0 }) {
       {item('clientes', 'Clientes', c => (
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>
       ))}
+      {item('ai', 'Pazque AI', c => (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5z" /></svg>
+      ))}
+    </div>
+  );
+}
+
+// Briefing "para atender hoy" que se muestra arriba del chat del vendedor.
+function BriefingVendedor({ briefing }) {
+  const tono = t => t === 'alert' ? '#c0392b' : t === 'warn' ? '#b9770e' : '#1a8a3c';
+  return (
+    <div style={{ background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: '12px 14px', fontFamily: SANS }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#8a8a86', marginBottom: briefing.length ? 8 : 0 }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={G} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5z" /></svg>
+        Para atender hoy
+      </div>
+      {briefing.length === 0
+        ? <div style={{ color: '#1a8a3c', fontSize: 13.5 }}>Todo en orden con tu cartera.</div>
+        : briefing.map((b, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '6px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none' }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: tono(b.tono), flexShrink: 0 }} />
+            <span style={{ fontSize: 14, color: '#1a1a18' }}>{b.texto}</span>
+          </div>
+        ))}
     </div>
   );
 }
@@ -1031,6 +1056,7 @@ export default function VendedorPage({ injectedSession, onExit } = {}) {
   const [tab, setTab] = useState('pedidos');
   const [verPedido, setVerPedido] = useState(null);
   const [visitarCount, setVisitarCount] = useState(0);
+  const [briefing, setBriefing] = useState([]); // "para atender hoy" (role-aware, server-side)
 
   // Contador para el badge de "Visitar" (clientes que hace rato no compran).
   useEffect(() => {
@@ -1039,6 +1065,18 @@ export default function VendedorPage({ injectedSession, onExit } = {}) {
     fetch('/api/vendedor?action=porvisitar', { headers: { Authorization: 'Bearer ' + session.access_token } })
       .then(r => (r.ok ? r.json() : null))
       .then(d => { if (!cancelled && d && Array.isArray(d.clientes)) setVisitarCount(d.clientes.length); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [session]);
+
+  // Briefing del día para la pestaña Pazque AI (mismo motor que el asistente del
+  // dueño: GET /api/copilot?action=home, ya scopeado a la cartera del vendedor).
+  useEffect(() => {
+    if (!session) return undefined;
+    let cancelled = false;
+    fetch('/api/copilot?action=home', { headers: { Authorization: 'Bearer ' + session.access_token } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d && Array.isArray(d.briefing)) setBriefing(d.briefing); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [session]);
@@ -1094,11 +1132,15 @@ export default function VendedorPage({ injectedSession, onExit } = {}) {
   );
   return (
     <>
-      {tab === 'pedidos'
-        ? <MisPedidos session={session} onLogout={logout} onVer={setVerPedido} />
-        : tab === 'visitar'
-          ? <VisitarClientes session={session} onLogout={logout} onCargar={setSelected} />
-          : <ClientesAsignados session={session} onLogout={logout} onSelect={setSelected} />}
+      {tab === 'ai'
+        ? <CopilotChat token={session.access_token} storageKey={'pazque-movil-chat:' + (session.email || 'v')} bottomInset={58}
+            intro="Preguntame sobre tu cartera: a quién visitar, qué pedir, cómo viene cada cliente."
+            ><BriefingVendedor briefing={briefing} /></CopilotChat>
+        : tab === 'pedidos'
+          ? <MisPedidos session={session} onLogout={logout} onVer={setVerPedido} />
+          : tab === 'visitar'
+            ? <VisitarClientes session={session} onLogout={logout} onCargar={setSelected} />
+            : <ClientesAsignados session={session} onLogout={logout} onSelect={setSelected} />}
       <BottomNav tab={tab} setTab={setTab} visitarCount={visitarCount} />
     </>
   );
