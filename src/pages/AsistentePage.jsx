@@ -377,6 +377,7 @@ function AsistentePage({ injectedSession, onExit } = {}) {
             <div style={{ fontWeight: 600, fontSize: 17 }}>Hola {nombre}</div>
             <div style={{ fontSize: 12.5, color: '#6a6a68', textTransform: 'capitalize' }}>{home?.role || ''}</div>
           </div>
+          {onExit && <button onClick={exit} style={{ background: 'none', border: '0.5px solid #e2e2de', borderRadius: 16, padding: '6px 12px', fontSize: 12.5, color: '#6a6a68', cursor: 'pointer', fontFamily: SANS, flexShrink: 0 }}>Salir</button>}
         </div>
 
         <div style={S.card}>

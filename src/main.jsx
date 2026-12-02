@@ -12,9 +12,13 @@ import { setSentryUser, Sentry } from './lib/sentry.js';
 const OnboardingWizard = lazyWithRetry(() => import('./tabs/OnboardingWizard.jsx'));
 const CatalogoPage     = lazyWithRetry(() => import('./pages/CatalogoPage.jsx'));
 const PedidosPage      = lazyWithRetry(() => import('./pages/PedidosPage.jsx'));
-const VendedorPage     = lazyWithRetry(() => import('./pages/VendedorPage.jsx'));
-const AsistentePage    = lazyWithRetry(() => import('./pages/AsistentePage.jsx'));
 const AppMovil         = lazyWithRetry(() => import('./pages/AppMovil.jsx'));
+// /vendedor y /asistente → redirect a /app-movil, preservando ?org. Las páginas en
+// sí las monta AppMovil según el rol; acá sólo redirigimos las rutas viejas.
+function RedirectToAppMovil() {
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  return <Navigate to={'/app-movil' + search} replace />;
+}
 const RegisterPage     = lazyWithRetry(() => import('./pages/RegisterPage.jsx'));
 const LandingPage      = lazyWithRetry(() => import('./pages/LandingPage.jsx'));
 const UpgradePage      = lazyWithRetry(() => import('./pages/UpgradePage.jsx'));
@@ -429,13 +433,14 @@ function Root() {
     const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
     if (!standalone) return;
     const p = window.location.pathname;
-    if (p.indexOf('/vendedor') === 0) return;
+    if (p.indexOf('/app-movil') === 0) return;
     if (p !== '/' && p !== '/pedidos') return;
     const raw = localStorage.getItem('pazque-vendedor-session');
     if (!raw) return;
     const s = JSON.parse(raw);
     if (s && s.expiresAt != null && Date.now() > s.expiresAt) return; // sesión vencida → no tocar
-    window.history.replaceState({}, '', '/vendedor');
+    // Unificado: la PWA del vendedor que abría en / o /pedidos ahora va a la app única.
+    window.history.replaceState({}, '', '/app-movil');
   } catch (e) { /* noop */ }
 })();
 
@@ -448,14 +453,16 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/catalogo" element={<CatalogoPage />} />
           {/* B2B order portal — OTP auth, no WMS session required */}
           <Route path="/pedidos" element={<PedidosPage />} />
-          {/* Portal del vendedor — login con usuario interno, pasa pedidos por sus clientes */}
-          <Route path="/vendedor" element={<VendedorPage />} />
-          {/* Asistente móvil del dueño — "Pazque en el bolsillo" (home server-fed + chat /api/copilot) */}
-          <Route path="/asistente" element={<AsistentePage />} />
           {/* App móvil ÚNICA (criterio Shopify): un login, el rol decide qué ve.
-              Reemplaza a /asistente y /vendedor (que seguirán andando y pasarán a
-              redirigir acá). vendedor → su flujo; resto → overview + IA. */}
+              vendedor → su flujo (cartera/pedidos/visitar + Pazque AI);
+              admin/contador/operador → overview + IA + briefing. */}
           <Route path="/app-movil" element={<AppMovil />} />
+          {/* /vendedor y /asistente quedaron UNIFICADAS en /app-movil. Se mantienen
+              como redirect (preservando ?org) para no romper a quien ya las instaló:
+              la app instalada abre su start_url viejo → cae acá → /app-movil, que
+              adopta la sesión existente y la lleva a la cara de su rol. */}
+          <Route path="/vendedor" element={<RedirectToAppMovil />} />
+          <Route path="/asistente" element={<RedirectToAppMovil />} />
           {/* Driver mobile view — no auth required, reads from Supabase directly */}
           <Route path="/driver" element={<DriverView />} />
           {/* Public client delivery tracking — no auth */}

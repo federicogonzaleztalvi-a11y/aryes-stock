@@ -10,7 +10,7 @@
 // El login resuelve el rol desde public.users (con fallback al user_metadata del
 // JWT, igual que el login del admin). La sesión única se guarda en
 // 'pazque-movil-session' y se INYECTA a la página hija (que saltea su login propio).
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { SB_URL, SKEY, getOrgId } from '../lib/constants.js';
 
 const AsistentePage = lazy(() => import('./AsistentePage.jsx'));
@@ -20,12 +20,32 @@ const G = '#059669';
 const SANS = "'Inter', system-ui, -apple-system, sans-serif";
 const KEY = 'pazque-movil-session';
 
+const fresh = s => s && s.access_token && (s.expiresAt == null || Date.now() < s.expiresAt);
+
+// Migración: quien ya usaba /vendedor o /asistente tiene su sesión en la clave
+// vieja. Si no hay sesión de la app única, la adoptamos (sin re-loguear) y la
+// normalizamos a la forma que usan ambas caras (access_token + role + org).
+function adoptLegacySession() {
+  try {
+    const v = JSON.parse(localStorage.getItem('pazque-vendedor-session') || 'null');
+    if (fresh(v)) return { access_token: v.access_token, refresh_token: v.refresh_token, email: v.email, role: v.role || 'vendedor', name: v.name || '', username: v.username || '', org: v.org || null, orgId: v.org || null, expiresAt: v.expiresAt };
+  } catch { /* */ }
+  try {
+    const a = JSON.parse(localStorage.getItem('aryes-session') || 'null');
+    if (fresh(a)) return { access_token: a.access_token, refresh_token: a.refresh_token, email: a.email, role: a.role || 'admin', name: a.name || '', username: a.username || '', org: a.orgId || a.org || null, orgId: a.orgId || a.org || null, expiresAt: a.expiresAt };
+  } catch { /* */ }
+  return null;
+}
+
 function loadMovilSession() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (s && s.expiresAt != null && Date.now() > s.expiresAt) { localStorage.removeItem(KEY); return null; }
-    return s;
-  } catch { return null; }
+    if (s && s.expiresAt != null && Date.now() > s.expiresAt) { localStorage.removeItem(KEY); }
+    else if (s) return s;
+  } catch { /* */ }
+  const adopted = adoptLegacySession();
+  if (adopted) { try { localStorage.setItem(KEY, JSON.stringify(adopted)); } catch { /* */ } return adopted; }
+  return null;
 }
 
 // Login único: autentica contra Supabase y resuelve el rol (public.users + fallback
@@ -101,6 +121,17 @@ function MovilLogin({ onLogin }) {
 export default function AppMovil() {
   const [session, setSession] = useState(loadMovilSession);
   const logout = () => { try { localStorage.removeItem(KEY); } catch { /* */ } setSession(null); };
+
+  // Manifest de la APP ÚNICA: al instalar, que sea "/app-movil" con la marca de la
+  // org (no la variante vendedor/asistente). Apunta el <link rel=manifest> a la
+  // variante movil con el org del usuario una vez logueado (antes del login no se
+  // conoce la org → variante genérica).
+  const orgId = session?.org || session?.orgId || (() => { try { return new URLSearchParams(window.location.search).get('org'); } catch { return null; } })();
+  useEffect(() => {
+    const link = document.querySelector('link[rel="manifest"]');
+    const q = orgId ? '&org=' + encodeURIComponent(orgId) : '';
+    if (link) link.setAttribute('href', '/api/manifest?app=movil' + q);
+  }, [orgId]);
 
   if (!session) return <MovilLogin onLogin={setSession} />;
 

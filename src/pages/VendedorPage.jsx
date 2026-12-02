@@ -1096,11 +1096,10 @@ export default function VendedorPage({ injectedSession, onExit } = {}) {
     return () => { document.body.style.margin = prev; };
   }, []);
   useEffect(() => {
-    // La app instalada desde /vendedor debe ser la del VENDEDOR (start_url=/vendedor,
-    // nombre "Ventas") y con el logo de la ORG. En pazque.com no hay dominio ni ?org=
-    // que resuelva la marca, así que una vez logueado le pasamos el org del vendedor
-    // tanto al manifest (ícono + start_url) como al apple-touch-icon (ícono en iOS).
-    // Sin el org, el ícono instalado caía en el logo genérico de Pazque.
+    // Dentro de la app ÚNICA (sesión inyectada por AppMovil) NO tocamos el manifest:
+    // lo maneja AppMovil (variante "movil"). Sólo en modo standalone /vendedor la app
+    // instalada debe ser la del VENDEDOR (start_url=/vendedor, nombre "Ventas").
+    if (injectedSession) return undefined;
     const link = document.querySelector('link[rel="manifest"]');
     const titleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
     const touch = document.querySelector('link[rel="apple-touch-icon"]');
@@ -1114,7 +1113,7 @@ export default function VendedorPage({ injectedSession, onExit } = {}) {
       if (titleMeta) titleMeta.setAttribute('content', 'Pazque');
       if (touch && prevTouch) touch.setAttribute('href', prevTouch);
     };
-  }, [orgId]);
+  }, [orgId, injectedSession]);
 
   const logout = useCallback(() => {
     if (onExit) { onExit(); return; } // en la app única, el shell maneja la sesión

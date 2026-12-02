@@ -66,12 +66,16 @@ export default async function handler(req, res) {
   const isVendedor = String(req.query?.app || '') === 'vendedor';
   // Variante "asistente": la PWA móvil del dueño (/asistente) se instala como app propia.
   const isAsistente = String(req.query?.app || '') === 'asistente';
+  // Variante "movil": la APP ÚNICA (/app-movil, criterio Shopify). Un login, el rol
+  // decide qué ve. Reemplaza a vendedor y asistente. Se instala con la marca de la
+  // org (sin sufijo): es "la app" de la distribuidora, no un módulo suelto.
+  const isMovil = String(req.query?.app || '') === 'movil';
 
   // short_name: máximo ~12 chars para que entre bajo el ícono en el homescreen.
   const shortName = isVendedor ? 'Ventas' : isAsistente ? 'Asistente' : (name.length > 12 ? name.slice(0, 12) : name);
 
   const manifest = {
-    id: isVendedor ? '/vendedor' : isAsistente ? '/asistente' : '/pedidos',
+    id: isVendedor ? '/vendedor' : isAsistente ? '/asistente' : isMovil ? '/app-movil' : '/pedidos',
     name: isVendedor ? `${name} · Ventas` : isAsistente ? `${name} · Asistente` : name,
     short_name: shortName,
     description: FALLBACK.description,
@@ -79,7 +83,8 @@ export default async function handler(req, res) {
     // dominio): así la app instalada abre /vendedor?org=... y el LOGIN ya muestra
     // el logo de la org desde la primera vez (antes no había forma de saberla).
     start_url: isVendedor ? ('/vendedor' + (org ? '?org=' + encodeURIComponent(org) : ''))
-      : isAsistente ? ('/asistente' + (org ? '?org=' + encodeURIComponent(org) : '')) : '/pedidos',
+      : isAsistente ? ('/asistente' + (org ? '?org=' + encodeURIComponent(org) : ''))
+      : isMovil ? ('/app-movil' + (org ? '?org=' + encodeURIComponent(org) : '')) : '/pedidos',
     scope: '/',
     display: 'standalone',
     background_color: '#f5f5f7',

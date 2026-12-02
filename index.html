@@ -63,7 +63,8 @@
         try {
           var esVendedor = location.pathname.indexOf('/vendedor') === 0;
           var esAsistente = location.pathname.indexOf('/asistente') === 0;
-          var app = esVendedor ? 'vendedor' : esAsistente ? 'asistente' : '';
+          var esMovil = location.pathname.indexOf('/app-movil') === 0;
+          var app = esVendedor ? 'vendedor' : esAsistente ? 'asistente' : esMovil ? 'movil' : '';
           var org = '';
           try { org = new URLSearchParams(location.search).get('org') || ''; } catch (e2) {}
           var link = document.createElement('link');
