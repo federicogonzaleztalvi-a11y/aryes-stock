@@ -283,6 +283,54 @@ async function handleHome(req, res){
   } catch (e) { console.error('[copilot:home]', e.message); return res.status(500).json({ error: e.message }); }
 }
 
+// ── Loop con STREAMING (SSE): relaya el texto token a token al cliente ──────────
+// Para la PWA móvil: la respuesta "se escribe sola". Parsea el stream de Anthropic,
+// acumula los bloques tool_use (input como partial_json) y encadena las vueltas.
+async function streamLoop(res, system, tools, cache, convo){
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  const sse = o => { try { res.write('data: ' + JSON.stringify(o) + '\n\n'); } catch { /* cerrado */ } };
+  try {
+    for (let iter = 0; iter < 6; iter++) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1200, system, messages: convo, tools, stream: true }),
+      });
+      if (!r.ok || !r.body) { const e = await r.json().catch(() => ({})); sse({ error: e.error?.message || ('Anthropic ' + r.status) }); break; }
+      const reader = r.body.getReader(); const dec = new TextDecoder();
+      let buf = '', stopReason = null; const part = {}; const blocks = []; let ended = false;
+      while (!ended) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n\n')) >= 0) {
+          const dl = buf.slice(0, nl).split('\n').find(l => l.startsWith('data:')); buf = buf.slice(nl + 2);
+          if (!dl) continue;
+          const raw = dl.slice(5).trim(); if (!raw || raw === '[DONE]') continue;
+          let j; try { j = JSON.parse(raw); } catch { continue; }
+          if (j.type === 'content_block_start') { const cb = j.content_block || {}; part[j.index] = { type: cb.type, id: cb.id, name: cb.name, text: '', json: '' }; }
+          else if (j.type === 'content_block_delta') { const p = part[j.index]; if (!p) continue; if (j.delta.type === 'text_delta') { p.text += j.delta.text; sse({ delta: j.delta.text }); } else if (j.delta.type === 'input_json_delta') { p.json += j.delta.partial_json; } }
+          else if (j.type === 'content_block_stop') { const p = part[j.index]; if (p) { if (p.type === 'text') blocks[j.index] = { type: 'text', text: p.text }; else if (p.type === 'tool_use') { let inp = {}; try { inp = JSON.parse(p.json || '{}'); } catch { /* */ } blocks[j.index] = { type: 'tool_use', id: p.id, name: p.name, input: inp }; } } }
+          else if (j.type === 'message_delta') { if (j.delta && j.delta.stop_reason) stopReason = j.delta.stop_reason; }
+          else if (j.type === 'message_stop') { ended = true; }
+        }
+      }
+      const content = blocks.filter(Boolean);
+      if (stopReason === 'tool_use') {
+        convo.push({ role: 'assistant', content });
+        const results = [];
+        for (const b of content) if (b.type === 'tool_use') results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(await runTool(b.name, b.input, cache)) });
+        convo.push({ role: 'user', content: results });
+        continue;
+      }
+      break;
+    }
+    sse({ done: true }); res.end();
+  } catch (e) { console.error('[copilot:stream]', e.message); sse({ error: e.message }); res.end(); }
+}
+
 // ── Handler ─────────────────────────────────────────────────────────────────────
 export default async function handler(req, res){
   await setCorsHeaders(req, res);
@@ -302,6 +350,10 @@ export default async function handler(req, res){
   const tools = toolDefs(ctx.role);
   const cache = makeCache(ctx);
   const convo = messages.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));
+
+  // La PWA móvil pide stream:true → respuesta SSE token a token. El copiloto de
+  // escritorio no manda el flag → sigue recibiendo JSON {text} como antes.
+  if (req.body && req.body.stream) return streamLoop(res, system, tools, cache, convo);
 
   try {
     let text = '';

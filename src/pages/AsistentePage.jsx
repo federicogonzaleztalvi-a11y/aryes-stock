@@ -118,16 +118,31 @@ function AsistentePage() {
 
   const send = async (txt) => {
     const text = (txt || input).trim(); if (!text || busy) return;
-    setInput(''); const next = [...msgs, { r: 'u', t: text }]; setMsgs(next); setBusy(true);
+    setInput(''); const base = [...msgs, { r: 'u', t: text }]; setMsgs(base); setBusy(true);
+    let started = false, acc = '';
+    const paint = () => setMsgs(p => { if (!started) { started = true; return [...p, { r: 'a', t: acc }]; } const q = p.slice(); q[q.length - 1] = { r: 'a', t: acc }; return q; });
+    const fail = m => setMsgs(p => { if (!started) return [...p, { r: 'a', t: m }]; const q = p.slice(); q[q.length - 1] = { r: 'a', t: m }; return q; });
     try {
       const r = await fetch('/api/copilot', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ messages: next.map(m => ({ role: m.r === 'u' ? 'user' : 'assistant', content: m.t })) }) });
-      if (r.status === 401) { setMsgs(p => [...p, { r: 'a', t: 'Tu sesión expiró. Volvé a ingresar.' }]); setBusy(false); setTimeout(() => setSession(null), 1200); return; }
-      const d = await r.json();
-      if (!r.ok || d.error) { setMsgs(p => [...p, { r: 'a', t: 'No me pude conectar. Probá de nuevo.' }]); setBusy(false); return; }
-      let t = (d.text || 'No pude procesar la respuesta.').replace(/\[EXCEL:[\s\S]*?\]/g, '_(para exportar a Excel, usá Pazque en la computadora)_').replace(/\[ACCION:[\s\S]*?\]/g, '');
-      setMsgs(p => [...p, { r: 'a', t: t.trim() }]);
-    } catch { setMsgs(p => [...p, { r: 'a', t: 'Error de conexión. Verificá tu internet.' }]); }
+        body: JSON.stringify({ messages: base.map(m => ({ role: m.r === 'u' ? 'user' : 'assistant', content: m.t })), stream: true }) });
+      if (r.status === 401) { fail('Tu sesión expiró. Volvé a ingresar.'); setBusy(false); setTimeout(() => setSession(null), 1200); return; }
+      if (!r.ok || !r.body) { fail('No me pude conectar. Probá de nuevo.'); setBusy(false); return; }
+      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', err = '';
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n\n')) >= 0) {
+          const dl = buf.slice(0, nl).split('\n').find(l => l.startsWith('data:')); buf = buf.slice(nl + 2);
+          if (!dl) continue;
+          let j; try { j = JSON.parse(dl.slice(5).trim()); } catch { continue; }
+          if (j.delta) { acc += j.delta; paint(); } else if (j.error) { err = j.error; }
+        }
+      }
+      if (!acc) fail(err ? 'No me pude conectar. Probá de nuevo.' : 'No pude procesar la respuesta.');
+      else { const clean = acc.replace(/\[EXCEL:[\s\S]*?\]/g, '_(para exportar a Excel, usá Pazque en la computadora)_').replace(/\[ACCION:[\s\S]*?\]/g, '').trim();
+        setMsgs(p => { const q = p.slice(); q[q.length - 1] = { r: 'a', t: clean || 'No pude procesar la respuesta.' }; return q; }); }
+    } catch { fail('Error de conexión. Verificá tu internet.'); }
     finally { setBusy(false); }
   };
   const openChat = (q) => { setView('chat'); if (q) setTimeout(() => send(q), 60); };
@@ -176,7 +191,7 @@ function AsistentePage() {
                   {...(m.r === 'a' ? { dangerouslySetInnerHTML: { __html: md(m.t) } } : {})}>{m.r === 'a' ? undefined : m.t}</div>
               </div>
             ))}
-            {busy && <div style={{ alignSelf: 'flex-start', padding: '12px 16px', background: '#fff', borderRadius: '5px 18px 18px 18px', border: '0.5px solid #ececea', display: 'flex', gap: 5 }}>
+            {busy && (msgs.length === 0 || msgs[msgs.length - 1].r !== 'a') && <div style={{ alignSelf: 'flex-start', padding: '12px 16px', background: '#fff', borderRadius: '5px 18px 18px 18px', border: '0.5px solid #ececea', display: 'flex', gap: 5 }}>
               {[0, 1, 2].map(j => <span key={j} style={{ width: 7, height: 7, borderRadius: '50%', background: '#b4b4b2', animation: `pzb 1.2s ${j * 0.2}s infinite` }} />)}</div>}
             <div ref={endRef} />
           </div>
