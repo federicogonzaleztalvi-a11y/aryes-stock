@@ -54,6 +54,19 @@ function ProductOrderPanel({ products, onReorder }) {
   useEffect(() => { setOrder(products); orderRef.current = products; }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { orderRef.current = order; }, [order]);
 
+  const [q, setQ] = useState('');
+  const term = q.trim().toLowerCase();
+  const filtering = term.length > 0;
+  // Posición real (1-based) de cada producto en el orden completo.
+  const posOf = new Map(order.map((p, i) => [p.id, i]));
+  const visible = filtering
+    ? order.filter((p) => (p.name || p.nombre || '').toLowerCase().includes(term))
+    : order;
+
+  const commit = (next) => { setOrder(next); orderRef.current = next; onReorder(next.map((p) => p.id)); };
+  const moveTop = (id) => { const i = order.findIndex((x) => x.id === id); if (i <= 0) return; const n = [...order]; const [mv] = n.splice(i, 1); n.unshift(mv); commit(n); };
+  const moveBottom = (id) => { const i = order.findIndex((x) => x.id === id); if (i < 0 || i === order.length - 1) return; const n = [...order]; const [mv] = n.splice(i, 1); n.push(mv); commit(n); };
+
   const drag = useRef(null);
   const [dragId, setDragId] = useState(null);
   const refs = useRef([]);
@@ -62,7 +75,7 @@ function ProductOrderPanel({ products, onReorder }) {
     for (let j = 0; j < order.length; j++) { const el = els[j]; if (!el) continue; const r = el.getBoundingClientRect(); if (y < r.top + r.height / 2) { t = j; break; } }
     return t;
   };
-  const down = (p) => (e) => { e.preventDefault(); drag.current = p.id; setDragId(p.id); try { e.target.setPointerCapture(e.pointerId); } catch { /* noop */ } };
+  const down = (p) => (e) => { if (filtering) return; e.preventDefault(); drag.current = p.id; setDragId(p.id); try { e.target.setPointerCapture(e.pointerId); } catch { /* noop */ } };
   const move = (e) => {
     if (!drag.current) return;
     const t = targetIdx(e.clientY);
@@ -71,19 +84,43 @@ function ProductOrderPanel({ products, onReorder }) {
   const up = (e) => { try { e.target.releasePointerCapture(e.pointerId); } catch { /* noop */ } if (!drag.current) return; drag.current = null; setDragId(null); onReorder(orderRef.current.map((p) => p.id)); };
 
   const handle = (on) => ({ border: '1px solid #e2e2de', background: '#f5f5f0', color: '#9a9a98', borderRadius: 6, width: 30, height: 34, cursor: on ? 'grabbing' : 'grab', fontSize: 15, padding: 0, flexShrink: 0, touchAction: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' });
+  const miniBtn = { border: '1px solid #e2e2de', background: '#fff', color: '#6b6b68', borderRadius: 6, width: 30, height: 28, cursor: 'pointer', fontSize: 13, padding: 0, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 };
   return (
     <div style={{ display: 'grid', gap: 7 }}>
-      {order.map((p, i) => (
-        <div key={p.id} ref={(el) => { refs.current[i] = el; }}
+      {order.length > 6 && (
+        <div style={{ position: 'relative', marginBottom: 2 }}>
+          <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: '#c0c0bc', pointerEvents: 'none' }}>🔍</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar un producto para moverlo…"
+            style={{ width: '100%', boxSizing: 'border-box', padding: '9px 32px 9px 32px', border: '1px solid #e2e2de', borderRadius: 8, fontSize: 13, color: '#1a1a18', background: '#fff', outline: 'none' }} />
+          {q && <button onClick={() => setQ('')} style={{ position: 'absolute', right: 9, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: '#c0c0bc' }}>✕</button>}
+        </div>
+      )}
+      {filtering && (
+        <div style={{ fontSize: 12, color: '#9a9a98', padding: '0 2px 2px' }}>
+          {visible.length === 0 ? `Nada coincide con “${q}”` : `${visible.length} resultado${visible.length === 1 ? '' : 's'} · usá ↑/↓ para mover al principio o al final`}
+        </div>
+      )}
+      {visible.map((p) => {
+        const realIdx = posOf.get(p.id);
+        const i = order.indexOf(p);
+        return (
+        <div key={p.id} ref={(el) => { if (!filtering) refs.current[i] = el; }}
           style={{ display: 'flex', alignItems: 'center', gap: 11, background: dragId === p.id ? '#ecfdf5' : '#fff', border: `1px solid ${dragId === p.id ? '#a7f3d0' : '#eee'}`, borderRadius: 9, padding: '8px 11px', opacity: dragId === p.id ? 0.9 : 1, boxShadow: dragId === p.id ? '0 4px 14px rgba(0,0,0,.1)' : 'none' }}>
-          <button onPointerDown={down(p)} onPointerMove={move} onPointerUp={up} title="Arrastrar" style={handle(dragId === p.id)}>⠿</button>
-          <span style={{ fontSize: 12, fontWeight: 700, color: '#c0c0bc', width: 22, textAlign: 'right', flexShrink: 0 }}>{i + 1}</span>
+          {!filtering && <button onPointerDown={down(p)} onPointerMove={move} onPointerUp={up} title="Arrastrar" style={handle(dragId === p.id)}>⠿</button>}
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#c0c0bc', width: 22, textAlign: 'right', flexShrink: 0 }}>{realIdx + 1}</span>
           {p.imagen_url
             ? <img src={p.imagen_url} alt="" style={{ width: 36, height: 36, borderRadius: 6, objectFit: 'cover', border: '1px solid #e2e2de', flexShrink: 0 }} />
             : <div style={{ width: 36, height: 36, borderRadius: 6, background: '#f0f0ee', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 13, color: '#c0c0bc' }}>📦</div>}
           <span style={{ fontSize: 13.5, color: '#1a1a18', flex: 1, lineHeight: 1.3, fontWeight: 500 }}>{p.name || p.nombre}</span>
+          <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+            <button onClick={() => moveTop(p.id)} disabled={realIdx === 0} title="Mover al principio"
+              style={{ ...miniBtn, opacity: realIdx === 0 ? 0.35 : 1, cursor: realIdx === 0 ? 'default' : 'pointer' }}>↑</button>
+            <button onClick={() => moveBottom(p.id)} disabled={realIdx === order.length - 1} title="Mover al final"
+              style={{ ...miniBtn, opacity: realIdx === order.length - 1 ? 0.35 : 1, cursor: realIdx === order.length - 1 ? 'default' : 'pointer' }}>↓</button>
+          </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
