@@ -134,11 +134,14 @@ async function handler(req, res) {
     if (!clienteId) return res.status(400).json({ error: 'clienteId requerido' });
 
     // SECURITY: el cliente debe pertenecer a este vendedor y a su org. Nunca se
-    // confía en el navegador: se valida acá contra la DB.
+    // confía en el navegador: se valida acá contra la DB. El admin opera sobre
+    // TODA su org (pasa pedidos por cualquier cliente), así que no se le aplica el
+    // filtro de vendedor_id; igual queda acotado por org.
+    const _openVfilter = vendedor.role === 'admin' ? '' : `&vendedor_id=${encodeURIComponent(vendedorIdFilter(vendedor))}`;
     const cRes = await fetch(
       `${SB_URL}/rest/v1/clients?id=eq.${encodeURIComponent(clienteId)}` +
       `&org_id=eq.${encodeURIComponent(vendedor.org)}` +
-      `&vendedor_id=${encodeURIComponent(vendedorIdFilter(vendedor))}` +
+      _openVfilter +
       `&select=id,name,lista_id,phone&limit=1`,
       { headers: { apikey: svcKey, Authorization: 'Bearer ' + svcKey, Accept: 'application/json' } }
     );
@@ -149,7 +152,7 @@ async function handler(req, res) {
     }
     const cRows = await cRes.json();
     const cli = cRows?.[0];
-    if (!cli) return res.status(403).json({ error: 'Ese cliente no está asignado a vos.' });
+    if (!cli) return res.status(403).json({ error: vendedor.role === 'admin' ? 'No encontramos ese cliente en tu organización.' : 'Ese cliente no está asignado a vos.' });
 
     const token = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + OPEN_SESSION_TTL_MS).toISOString();
@@ -293,11 +296,12 @@ async function handler(req, res) {
     });
   }
 
-  // ── ?action=clients — sólo los clientes asignados a ESTE vendedor ──
+  // ── ?action=clients — los clientes del vendedor (o TODOS los de la org si admin) ──
   if (action === 'clients') {
+    const _clVfilter = vendedor.role === 'admin' ? '' : `&vendedor_id=${encodeURIComponent(vendedorIdFilter(vendedor))}`;
     const r = await fetch(
       `${SB_URL}/rest/v1/clients?org_id=eq.${encodeURIComponent(vendedor.org)}` +
-      `&vendedor_id=${encodeURIComponent(vendedorIdFilter(vendedor))}` +
+      _clVfilter +
       `&select=id,name,codigo,ciudad,phone,lista_id&order=name.asc`,
       { headers: { apikey: svcKey, Authorization: 'Bearer ' + svcKey, Accept: 'application/json' } }
     );

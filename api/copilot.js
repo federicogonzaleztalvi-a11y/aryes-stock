@@ -270,7 +270,18 @@ async function handleHome(req, res){
     const uM = ultimaCompra(ventas);
     let activos = 0, frios = 0;
     clients.forEach(c => { const u = uM[c.id]; if (!u) { frios++; return; } (Math.floor((now - new Date(u).getTime()) / 86400000) > 30) ? frios++ : activos++; });
-    const ventasMes = ventas.filter(v => v.estado !== 'cancelada' && (v.creado_en || '').startsWith(mes)).reduce((s, v) => s + Number(v.total || 0), 0);
+    const vigentes = ventas.filter(v => v.estado !== 'cancelada');
+    const ventasMes = vigentes.filter(v => (v.creado_en || '').startsWith(mes)).reduce((s, v) => s + Number(v.total || 0), 0);
+    // Serie últimos 6 meses (siempre 6 barras, aunque algún mes sea cero) para el
+    // mini-gráfico del home. Mes armado a mano para no correrse por zona horaria.
+    const mesMap = {}; vigentes.forEach(v => { const k = String(v.creado_en || '').slice(0, 7); if (k) mesMap[k] = (mesMap[k] || 0) + Number(v.total || 0); });
+    const d0 = new Date(), ventas_mensual = [];
+    for (let i = 5; i >= 0; i--) { const dd = new Date(d0.getFullYear(), d0.getMonth() - i, 1); const k = dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0'); ventas_mensual.push({ mes: k, monto: Math.round(mesMap[k] || 0) }); }
+    const curM = ventas_mensual[5].monto, prevM = ventas_mensual[4].monto;
+    const ventas_delta_pct = prevM ? Math.round((curM - prevM) / prevM * 100) : null;
+    // Últimos pedidos (lo más nuevo primero) para el feed del home.
+    const ultimos_pedidos = [...vigentes].sort((a, b) => String(b.creado_en || '').localeCompare(String(a.creado_en || ''))).slice(0, 4)
+      .map(v => ({ cliente: v.cliente_nombre || 'Cliente', monto: Math.round(Number(v.total || 0)), estado: v.estado || '', fecha: v.creado_en || null }));
     // Briefing según el rol: cada quien ve lo suyo.
     const bStock = (zero || low) ? { tono: 'warn', texto: zero ? (zero + ' producto' + (zero !== 1 ? 's' : '') + ' en cero' + (low ? ' · ' + low + ' bajo mínimo' : '')) : (low + ' producto' + (low !== 1 ? 's' : '') + ' bajo el mínimo') } : null;
     const bDeuda = venc.length ? { tono: 'alert', texto: venc.length + ' factura' + (venc.length !== 1 ? 's' : '') + ' vencida' + (venc.length !== 1 ? 's' : '') + ' · $' + Math.round(vencMonto).toLocaleString('es-UY') } : null;
@@ -284,7 +295,7 @@ async function handleHome(req, res){
     return res.status(200).json({ nombre, role: ctx.role, briefing, lentes: {
       clientes_total: clients.length, clientes_activos: activos, clientes_frios: frios,
       stock_critico: zero + low, deuda_vencida_monto: Math.round(vencMonto), deuda_vencida_cant: venc.length,
-      ventas_mes: Math.round(ventasMes) } });
+      ventas_mes: Math.round(ventasMes) }, ventas_mensual, ventas_delta_pct, ultimos_pedidos });
   } catch (e) { console.error('[copilot:home]', e.message); return res.status(500).json({ error: e.message }); }
 }
 

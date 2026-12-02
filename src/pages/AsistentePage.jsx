@@ -3,11 +3,38 @@
 // navegador: la home la sirve GET /api/copilot?action=home (briefing + conteos,
 // server-side) y el chat usa POST /api/copilot (tool-use en el backend, Fase 0).
 // Reusa la sesión admin (localStorage 'aryes-session'); si no hay, login propio.
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { SB_URL, SKEY } from '../lib/constants.js';
+
+// El flujo de "pasar pedido" es el MISMO que usa el vendedor (mintea sesión de
+// portal y reusa el catálogo/carrito/motor del cliente). Lo cargamos perezoso
+// para no engordar el bundle del asistente cuando el admin no pasa pedidos.
+const PedidoCliente = lazy(() => import('./VendedorPage.jsx').then(m => ({ default: m.PedidoCliente })));
 
 const G = '#059669';
 const SANS = "'Inter', system-ui, -apple-system, sans-serif";
+
+// Meses cortos en español para el mini-gráfico (YYYY-MM → "dic").
+const MES_ABBR = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const mesCorto = k => MES_ABBR[Math.max(0, (Number(String(k).slice(5, 7)) || 1) - 1)];
+function hace(iso) {
+  if (!iso) return '';
+  const d = new Date(iso), now = new Date(), min = Math.floor((now - d) / 60000);
+  if (min < 1) return 'recién'; if (min < 60) return 'hace ' + min + ' min';
+  if (d.toDateString() === now.toDateString()) return 'hoy ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'ayer';
+  return d.toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit' });
+}
+function estadoPedido(e) {
+  if (e === 'entregada') return { t: 'Entregado', c: '#8a8a86' };
+  if (e === 'en_ruta') return { t: 'En camino', c: '#8a8a86' };
+  if (e === 'confirmada' || e === 'importada') return { t: 'Confirmado', c: '#1a8a3c' };
+  if (e === 'cancelada') return { t: 'Cancelado', c: '#c0392b' };
+  return { t: 'Pendiente', c: '#b9770e' };
+}
+const inStandalone = () => { try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch { return false; } };
+const isIOS = () => { try { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream; } catch { return false; } };
 
 function loadSession() { try { return JSON.parse(localStorage.getItem('aryes-session') || 'null'); } catch { return null; } }
 function tokenOf(s) { return (s && s.access_token) || ''; }
@@ -80,6 +107,11 @@ const ICONS = {
   up: 'M12 19V5 M5 12l7-7l7 7',
   vol: 'M11 5L6 9H2v6h4l5 4V5z M15.5 8.5a5 5 0 0 1 0 7 M19.5 5a9 9 0 0 1 0 14',
   voloff: 'M11 5L6 9H2v6h4l5 4V5z M22 9l-6 6 M16 9l6 6',
+  home: 'M3 9l9-7l9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10',
+  receipt: 'M4 2v20l2-1.5L8 22l2-1.5L12 22l2-1.5L16 22l2-1.5L20 22V2l-2 1.5L16 2l-2 1.5L12 2l-2 1.5L8 2L6 3.5z M8 7h8 M8 11h8 M8 15h5',
+  plus: 'M12 5v14 M5 12h14',
+  install: 'M12 3v12 M8 11l4 4l4-4 M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+  search: 'M11 19a8 8 0 1 0 0-16a8 8 0 0 0 0 16z M21 21l-4.3-4.3',
 };
 const Ic = ({ n, s = 22, c = 'currentColor', sw = 1.8 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, display: 'block' }}><path d={ICONS[n] || ''} /></svg>
@@ -199,6 +231,15 @@ function AsistentePage({ injectedSession, onExit } = {}) {
     try { if (Notification.permission === 'denied') return 'denied'; if (localStorage.getItem('pazque-asistente-push') === '1') return 'on'; } catch { /* */ }
     return Notification.permission === 'granted' ? 'idle' : 'idle';
   });
+  // Instalar PWA: en Chrome/Android capturamos beforeinstallprompt; en iOS no
+  // existe, así que mostramos la instrucción (Compartir → Agregar a inicio).
+  const [installEvt, setInstallEvt] = useState(null);
+  const [installHint, setInstallHint] = useState(false);
+  const [installDone, setInstallDone] = useState(false);
+  // Pasar pedido (admin): selector de clientes de la org → reusa PedidoCliente.
+  const [clientes, setClientes] = useState(null);
+  const [cliQuery, setCliQuery] = useState('');
+  const [pedidoCliente, setPedidoCliente] = useState(null);
   const endRef = useRef(null); const recRef = useRef(null);
   const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
   const TTS = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -215,6 +256,33 @@ function AsistentePage({ injectedSession, onExit } = {}) {
     } catch { /* red */ }
   }, [token, exit]);
   useEffect(() => { loadHome(); }, [loadHome]);
+  // Captura el prompt de instalación (Chrome/Edge/Android). Si ya está instalada
+  // no mostramos nada; en iOS mostramos la instrucción manual.
+  useEffect(() => {
+    if (inStandalone()) return undefined;
+    const onBIP = (e) => { e.preventDefault(); setInstallEvt(e); };
+    const onInstalled = () => { setInstallDone(true); setInstallEvt(null); setInstallHint(false); };
+    window.addEventListener('beforeinstallprompt', onBIP);
+    window.addEventListener('appinstalled', onInstalled);
+    if (isIOS()) setInstallHint(true);
+    return () => { window.removeEventListener('beforeinstallprompt', onBIP); window.removeEventListener('appinstalled', onInstalled); };
+  }, []);
+  // Carga perezosa de los clientes de la org para el selector de "Nuevo pedido".
+  const loadClientes = useCallback(async () => {
+    if (!token) return;
+    try {
+      const r = await fetch('/api/vendedor?action=clients', { headers: { Authorization: 'Bearer ' + token } });
+      if (r.status === 401) { exit(); return; }
+      const d = await r.json(); if (r.ok) setClientes(Array.isArray(d.clients) ? d.clients : []);
+      else setClientes([]);
+    } catch { setClientes([]); }
+  }, [token, exit]);
+  const doInstall = async () => {
+    if (!installEvt) return;
+    try { installEvt.prompt(); const { outcome } = await installEvt.userChoice; if (outcome === 'accepted') setInstallDone(true); } catch { /* */ }
+    setInstallEvt(null);
+  };
+  const openPedido = () => { setView('pedido'); if (clientes == null) loadClientes(); };
   useEffect(() => { try { localStorage.setItem(chatKey, JSON.stringify(msgs.slice(-40))); } catch { /* storage */ } }, [msgs, chatKey]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, view]);
 
@@ -306,6 +374,32 @@ function AsistentePage({ injectedSession, onExit } = {}) {
   const nombre = home?.nombre || (session.email || '').split('@')[0];
   const L = home?.lentes || {};
   const fmt = n => '$' + Number(n || 0).toLocaleString('es-UY');
+  const role = home?.role || session.role || '';
+  const isAdmin = role === 'admin';
+
+  // Barra inferior (criterio Shopify): Inicio · [por rol] · Clientes · Pazque AI.
+  const navItems = () => {
+    const inicio = { key: 'inicio', label: 'Inicio', icon: 'home', on: () => setView('home') };
+    const clientes = { key: 'clientes', label: 'Clientes', icon: 'users', on: () => openData('clientes') };
+    const ai = { key: 'ai', label: 'Pazque AI', icon: 'spark', on: () => openChat() };
+    let mid;
+    if (isAdmin) mid = { key: 'pedidos', label: 'Pedidos', icon: 'receipt', on: openPedido };
+    else if (role === 'contador') mid = { key: 'cobranzas', label: 'Cobranzas', icon: 'cash', on: () => openData('cobranzas') };
+    else if (role === 'operador') mid = { key: 'stock', label: 'Stock', icon: 'box', on: () => openData('stock') };
+    else mid = { key: 'ventas', label: 'Ventas', icon: 'chart', on: () => openData('ventas') };
+    return [inicio, mid, clientes, ai];
+  };
+  const activeNav = view === 'home' ? 'inicio' : view === 'chat' ? 'ai' : view === 'pedido' ? 'pedidos' : (view === 'data' ? dataView : '');
+  const BottomNav = () => (
+    <div style={{ display: 'flex', borderTop: '0.5px solid #ececea', background: '#fff', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      {navItems().map(it => { const act = it.key === activeNav; return (
+        <button key={it.key} onClick={it.on} aria-label={it.label} style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', padding: '9px 0 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, fontFamily: SANS }}>
+          <Ic n={it.icon} s={21} c={act ? G : '#b4b4b2'} />
+          <span style={{ fontSize: 10.5, color: act ? G : '#8a8a86' }}>{it.label}</span>
+        </button>
+      ); })}
+    </div>
+  );
 
   // ── Vista CHAT ──────────────────────────────────────────────────────────────
   if (view === 'chat') {
@@ -355,77 +449,185 @@ function AsistentePage({ injectedSession, onExit } = {}) {
           <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
             {dataBusy || !data ? <DataSkeleton /> : <DataBody view={dataView} d={data} fmt={fmt} />}
           </div>
-          <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '0.5px solid #ececea' }}>
+          <div style={{ padding: '10px 16px 12px', borderTop: '0.5px solid #ececea' }}>
             <button onClick={() => openChat(askQ)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: '#eaf5ef', color: G, border: 'none', borderRadius: 22, padding: 12, fontSize: 14.5, fontWeight: 600, cursor: 'pointer', fontFamily: SANS }}>
               <Ic n="spark" s={16} c={G} /> Preguntale a Pazque AI
             </button>
           </div>
+          <BottomNav />
         </div>
       </>
     );
   }
 
-  // ── Vista HOME ────────────────────────────────────────────────────────────────
+  // ── Vista PEDIDO (admin pasa pedidos: elige cliente → flujo real del vendedor) ──
+  if (view === 'pedido') {
+    if (pedidoCliente) {
+      return (
+        <>
+          <style>{CSS}</style>
+          <Suspense fallback={<div style={{ minHeight: '100dvh', background: '#f4f4f1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 28, height: 28, border: '3px solid ' + G, borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin .8s linear infinite' }} /><style>{'@keyframes spin{to{transform:rotate(360deg)}}'}</style></div>}>
+            <PedidoCliente session={session} cliente={pedidoCliente} onBack={() => setPedidoCliente(null)} />
+          </Suspense>
+        </>
+      );
+    }
+    const q = cliQuery.trim().toLowerCase();
+    const list = (clientes || []).filter(c => !q || [c.name, c.codigo, c.ciudad].some(f => String(f || '').toLowerCase().includes(q)));
+    return (
+      <>
+        <style>{CSS}</style>
+        <div style={{ ...S.page, height: '100dvh' }}>
+          <div style={{ ...S.head, borderBottom: '0.5px solid #ececea', paddingBottom: 12 }}>
+            <div style={{ fontWeight: 600, fontSize: 16, flex: 1 }}>Nuevo pedido</div>
+          </div>
+          <div style={{ padding: '12px 16px 0' }}>
+            <div style={{ fontSize: 13, color: '#8a8a86', marginBottom: 10 }}>Elegí el cliente para armar el pedido.</div>
+            <div style={{ position: 'relative' }}>
+              <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex' }}><Ic n="search" s={17} c="#b4b4b2" /></span>
+              <input value={cliQuery} onChange={e => setCliQuery(e.target.value)} placeholder="Buscar cliente…" style={{ width: '100%', padding: '11px 12px 11px 38px', fontSize: 16, border: '0.5px solid #e2e2de', borderRadius: 12, outline: 'none', background: '#fff' }} />
+            </div>
+          </div>
+          <div style={{ flex: 1, overflowY: 'auto', padding: '8px 16px 12px' }}>
+            {clientes == null ? <DataSkeleton />
+              : list.length === 0 ? <Empty t={q ? 'Ningún cliente coincide con la búsqueda.' : 'Todavía no hay clientes cargados.'} />
+              : list.map((c, i) => (
+                <div key={c.id} onClick={() => setPedidoCliente(c)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none', cursor: 'pointer' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 500, color: '#1a1a18', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
+                    {(c.ciudad || c.codigo) && <div style={{ fontSize: 12.5, color: '#8a8a86' }}>{[c.codigo, c.ciudad].filter(Boolean).join(' · ')}</div>}
+                  </div>
+                  <Ic n="chevron" s={16} c="#c3c3c0" />
+                </div>
+              ))}
+          </div>
+          <BottomNav />
+        </div>
+      </>
+    );
+  }
+
+  // ── Vista HOME (rediseño nivel Shopify: densa, accionable, barra inferior) ──────
   const tono = t => t === 'alert' ? '#c0392b' : t === 'warn' ? '#b9770e' : '#1a8a3c';
+  const serie = home?.ventas_mensual || [];
+  const maxSerie = Math.max(1, ...serie.map(m => m.monto));
+  const delta = home?.ventas_delta_pct;
+  const pedidos = home?.ultimos_pedidos || [];
+  const tiles = lentesFor(role, L, fmt).filter(l => !l.link && !(isAdmin && l.k === 'ventas'));
   return (
     <>
       <style>{CSS}</style>
-      <div style={S.page}>
-        <div style={S.head}>
+      <div style={{ ...S.page, height: '100dvh' }}>
+        <div style={{ ...S.head, paddingBottom: 12, borderBottom: '0.5px solid #ececea' }}>
           <div style={S.av}>{(nombre[0] || 'P').toUpperCase()}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 17 }}>Hola {nombre}</div>
-            <div style={{ fontSize: 12.5, color: '#6a6a68', textTransform: 'capitalize' }}>{home?.role || ''}</div>
+            <div style={{ fontWeight: 600, fontSize: 16.5 }}>Hola, {nombre}</div>
+            <div style={{ fontSize: 12.5, color: '#6a6a68', textTransform: 'capitalize' }}>{role || ''}</div>
           </div>
-          {onExit && <button onClick={exit} style={{ background: 'none', border: '0.5px solid #e2e2de', borderRadius: 16, padding: '6px 12px', fontSize: 12.5, color: '#6a6a68', cursor: 'pointer', fontFamily: SANS, flexShrink: 0 }}>Salir</button>}
+          {onExit && <button onClick={exit} style={{ background: 'none', border: '0.5px solid #e2e2de', borderRadius: 16, padding: '6px 13px', fontSize: 12.5, color: '#6a6a68', cursor: 'pointer', fontFamily: SANS, flexShrink: 0 }}>Salir</button>}
         </div>
 
-        <div style={S.card}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#8a8a86', letterSpacing: .2, marginBottom: 10 }}>
-            <Ic n="spark" s={14} c={G} /> Pazque AI · para atender hoy
-          </div>
-          {!home ? <div><div className="sk" style={{ width: '70%', height: 13, marginBottom: 9 }} /><div className="sk" style={{ width: '45%', height: 13 }} /></div>
-            : (home.briefing || []).length === 0 ? <div style={{ color: '#1a8a3c', fontSize: 14 }}>✓ Todo en orden por ahora.</div>
-            : home.briefing.map((b, i) => (
-              <div key={i} onClick={() => openChat('Contame más sobre: ' + b.texto)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none', cursor: 'pointer' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: tono(b.tono), flexShrink: 0 }} />
-                <span style={{ fontSize: 14.5, flex: 1 }} dangerouslySetInnerHTML={{ __html: md(b.texto).replace(/^<p>|<\/p>$/g, '') }} />
-                <Ic n="chevron" s={16} c="#c3c3c0" />
+        <div style={{ flex: 1, overflowY: 'auto' }}>
+          {!installDone && (installEvt || installHint) && (
+            <div style={{ margin: '12px 16px 0', background: '#eaf5ef', borderRadius: 12, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Ic n="install" s={20} c={G} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#0f6e56' }}>Instalá la app en tu celular</div>
+                <div style={{ fontSize: 11.5, color: '#3b7a63' }}>{installEvt ? 'Acceso directo, sin navegador.' : 'Compartir → Agregar a inicio.'}</div>
               </div>
-            ))}
-        </div>
-
-        {(push === 'idle' || push === 'busy' || push === 'err') && (
-          <div style={{ ...S.card, display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Ic n="spark" s={18} c={G} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Avisos en el celular</div>
-              <div style={{ fontSize: 12, color: '#8a8a86', marginTop: 1 }}>{push === 'err' ? 'No se pudo activar. Probá de nuevo.' : 'Te empujo lo importante del día.'}</div>
+              {installEvt && <button onClick={doInstall} style={{ background: G, color: '#fff', border: 'none', borderRadius: 16, padding: '7px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: SANS, flexShrink: 0 }}>Instalar</button>}
             </div>
-            <button onClick={enablePush} disabled={push === 'busy'} style={{ background: G, color: '#fff', border: 'none', borderRadius: 18, padding: '8px 15px', fontSize: 13, fontWeight: 600, cursor: push === 'busy' ? 'default' : 'pointer', opacity: push === 'busy' ? .5 : 1, fontFamily: SANS, flexShrink: 0 }}>{push === 'busy' ? 'Activando…' : 'Activar'}</button>
+          )}
+
+          <div style={{ ...S.card, marginTop: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#8a8a86', letterSpacing: .2, marginBottom: 10 }}>
+              <Ic n="spark" s={14} c={G} /> Para atender hoy
+            </div>
+            {!home ? <div><div className="sk" style={{ width: '70%', height: 13, marginBottom: 9 }} /><div className="sk" style={{ width: '45%', height: 13 }} /></div>
+              : (home.briefing || []).length === 0 ? <div style={{ color: '#1a8a3c', fontSize: 14 }}>Todo en orden por ahora.</div>
+              : home.briefing.map((b, i) => (
+                <div key={i} onClick={() => openChat('Contame más sobre: ' + b.texto)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none', cursor: 'pointer' }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tono(b.tono), flexShrink: 0 }} />
+                  <span style={{ fontSize: 14.5, flex: 1 }} dangerouslySetInnerHTML={{ __html: md(b.texto).replace(/^<p>|<\/p>$/g, '') }} />
+                  <Ic n="chevron" s={16} c="#c3c3c0" />
+                </div>
+              ))}
           </div>
-        )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '0 16px 14px' }}>
-          {lentesFor(home?.role, L, fmt).map(l => (
-            <button key={l.k} onClick={() => l.link ? (window.location.href = l.link) : l.view ? openData(l.view) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: '13px 14px', cursor: 'pointer', fontFamily: SANS }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 13, fontWeight: 500, color: '#6a6a68' }}>{l.label}</span>
-                <Ic n={l.icon} s={17} c="#c3c3c0" />
+          {(push === 'idle' || push === 'busy' || push === 'err') && (
+            <div style={{ ...S.card, display: 'flex', alignItems: 'center', gap: 12 }}>
+              <Ic n="spark" s={18} c={G} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600 }}>Avisos en el celular</div>
+                <div style={{ fontSize: 12, color: '#8a8a86', marginTop: 1 }}>{push === 'err' ? 'No se pudo activar. Probá de nuevo.' : 'Te empujo lo importante del día.'}</div>
               </div>
-              {l.metric != null
-                ? <div style={{ fontSize: 21, fontWeight: 600, color: '#1a1a18', marginTop: 10, lineHeight: 1.1 }}>{home ? l.metric : <span className="sk" style={{ display: 'inline-block', width: 56, height: 19 }} />}</div>
-                : <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6, color: G, fontSize: 14.5, fontWeight: 600 }}>Abrir <Ic n="chevron" s={15} c={G} /></div>}
-              <div style={{ fontSize: 12, color: '#8a8a86', marginTop: 2 }}>{home ? l.hint : ''}</div>
+              <button onClick={enablePush} disabled={push === 'busy'} style={{ background: G, color: '#fff', border: 'none', borderRadius: 18, padding: '8px 15px', fontSize: 13, fontWeight: 600, cursor: push === 'busy' ? 'default' : 'pointer', opacity: push === 'busy' ? .5 : 1, fontFamily: SANS, flexShrink: 0 }}>{push === 'busy' ? 'Activando…' : 'Activar'}</button>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, padding: '0 16px 14px' }}>
+            {isAdmin && (
+              <button onClick={openPedido} style={{ flex: 1, background: G, color: '#fff', border: 'none', borderRadius: 14, padding: 13, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, cursor: 'pointer', fontFamily: SANS }}>
+                <Ic n="plus" s={21} c="#fff" /><span style={{ fontSize: 13, fontWeight: 600 }}>Nuevo pedido</span>
+              </button>
+            )}
+            <button onClick={() => openChat()} style={{ flex: 1, background: '#fff', color: '#1a1a18', border: '0.5px solid #ececea', borderRadius: 14, padding: 13, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, cursor: 'pointer', fontFamily: SANS }}>
+              <Ic n="spark" s={21} c={G} /><span style={{ fontSize: 13, fontWeight: 600 }}>Preguntar a Pazque AI</span>
             </button>
-          ))}
+          </div>
+
+          {isAdmin && (
+            <div style={S.card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+                <span style={{ fontSize: 12, color: '#8a8a86' }}>Ventas del mes</span>
+                {home && delta != null && <span style={{ fontSize: 12, color: delta >= 0 ? '#1a8a3c' : '#c0392b' }}>{delta >= 0 ? '+' : ''}{delta}% vs. mes pasado</span>}
+              </div>
+              <div style={{ fontSize: 24, fontWeight: 600, lineHeight: 1, marginBottom: 12 }}>{home ? fmt(L.ventas_mes) : <span className="sk" style={{ display: 'inline-block', width: 120, height: 22 }} />}</div>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 56 }}>
+                {(serie.length ? serie : [0, 1, 2, 3, 4, 5].map(() => ({ mes: '', monto: 0 }))).map((m, i) => { const last = i === serie.length - 1; const h = Math.round(m.monto / maxSerie * 44) + 2; return (
+                  <div key={i} onClick={() => openData('ventas')} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                    <div style={{ width: '100%', height: h, background: last ? G : '#dcdcd8', borderRadius: 4 }} />
+                    <span style={{ fontSize: 10, color: last ? G : '#b4b4b2' }}>{m.mes ? mesCorto(m.mes) : ''}</span>
+                  </div>
+                ); })}
+              </div>
+            </div>
+          )}
+
+          {isAdmin && (
+            <div style={S.card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                <span style={{ fontSize: 12, color: '#8a8a86' }}>Últimos pedidos</span>
+                <span onClick={openPedido} style={{ fontSize: 12, color: G, cursor: 'pointer' }}>Nuevo</span>
+              </div>
+              {!home ? <DataSkeleton />
+                : pedidos.length === 0 ? <div style={{ fontSize: 13.5, color: '#8a8a86', padding: '10px 0' }}>Todavía no hay pedidos.</div>
+                : pedidos.map((p, i) => { const em = estadoPedido(p.estado); return (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 0', borderTop: i ? '0.5px solid #f0f0ee' : 'none' }}>
+                    <div style={{ minWidth: 0 }}><div style={{ fontSize: 13.5, color: '#1a1a18', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.cliente}</div><div style={{ fontSize: 11.5, color: '#b4b4b2' }}>{hace(p.fecha)}</div></div>
+                    <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 10 }}><div style={{ fontSize: 13.5, fontWeight: 500 }}>{fmt(p.monto)}</div><span style={{ fontSize: 11, color: em.c }}>{em.t}</span></div>
+                  </div>
+                ); })}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '0 16px 16px' }}>
+            {tiles.map(l => (
+              <button key={l.k} onClick={() => l.view ? openData(l.view) : openChat(l.q)} style={{ textAlign: 'left', background: '#fff', border: '0.5px solid #ececea', borderRadius: 14, padding: '13px 14px', cursor: 'pointer', fontFamily: SANS }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 13, fontWeight: 500, color: '#6a6a68' }}>{l.label}</span>
+                  <Ic n={l.icon} s={17} c="#c3c3c0" />
+                </div>
+                {l.metric != null
+                  ? <div style={{ fontSize: 21, fontWeight: 600, color: '#1a1a18', marginTop: 10, lineHeight: 1.1 }}>{home ? l.metric : <span className="sk" style={{ display: 'inline-block', width: 56, height: 19 }} />}</div>
+                  : <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6, color: G, fontSize: 14.5, fontWeight: 600 }}>Abrir <Ic n="chevron" s={15} c={G} /></div>}
+                <div style={{ fontSize: 12, color: '#8a8a86', marginTop: 2 }}>{home ? l.hint : ''}</div>
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div style={{ marginTop: 'auto', padding: '8px 16px calc(18px + env(safe-area-inset-bottom))' }}>
-          <button onClick={() => openChat()} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, background: G, color: '#fff', border: 'none', borderRadius: 24, padding: '14px 18px', fontSize: 15.5, fontWeight: 600, cursor: 'pointer', fontFamily: SANS }}>
-<Ic n="spark" s={18} c="#fff" /> Preguntale a Pazque AI
-          </button>
-        </div>
+        <BottomNav />
       </div>
     </>
   );

@@ -487,7 +487,7 @@ function NuevoClienteModal({ session, onClose, onCreated }) {
 // que sea del vendedor) y reusamos el portal del cliente tal cual: catálogo con
 // su lista, carrito y pedido por el mismo motor (mail/PDF/push). El vendedor ve
 // arriba una barra para volver / cambiar de cliente.
-function PedidoCliente({ session, cliente, onBack }) {
+export function PedidoCliente({ session, cliente, onBack }) {
   const [portalSession, setPortalSession] = useState(null);
   const [err, setErr] = useState('');
 
