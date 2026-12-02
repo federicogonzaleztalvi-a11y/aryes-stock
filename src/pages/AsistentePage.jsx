@@ -211,6 +211,51 @@ function DataBody({ view, d, fmt }) {
   return null;
 }
 
+// ── Banner "Instalar app" — MISMO diseño que el e-commerce (/pedidos): franja
+// verde arriba + modal de pasos en iPhone. Genérico por-org (marca de la org).
+function InstallBanner({ brandNombre }) {
+  const [deferred, setDeferred] = useState(() => { try { return window.__pwaInstallEvt || null; } catch { return null; } });
+  const [iosHelp, setIosHelp] = useState(false);
+  const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem('pazque-movil-install-dismissed') === '1'; } catch { return false; } });
+  const ios = isIOS();
+  useEffect(() => {
+    const onPrompt = e => { e.preventDefault(); setDeferred(e); };
+    const onInstalled = () => { setDeferred(null); setDismissed(true); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled); };
+  }, []);
+  const cerrar = () => { setDismissed(true); try { localStorage.setItem('pazque-movil-install-dismissed', '1'); } catch { /* */ } };
+  const instalar = async () => { if (deferred) { deferred.prompt(); try { await deferred.userChoice; } catch { /* */ } setDeferred(null); cerrar(); } else if (ios) setIosHelp(true); };
+  if (inStandalone() || dismissed) return null;
+  if (!deferred && !ios) return null; // en desktop no se anuncia la app (igual que el portal)
+  const marca = brandNombre ? 'de ' + brandNombre : '';
+  return (
+    <>
+      <div style={{ background: '#f0fdf4', borderBottom: '1px solid #bbf7d0', padding: '8px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, fontFamily: SANS }}>
+        <span style={{ fontSize: 13, color: '#166534', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Ic n="install" s={16} c="#166534" /> Instalá la app {marca} en tu celular
+        </span>
+        <button onClick={instalar} style={{ fontSize: 12, fontWeight: 700, color: '#fff', background: G, border: 'none', borderRadius: 7, padding: '5px 14px', cursor: 'pointer', fontFamily: SANS, flexShrink: 0 }}>Instalar</button>
+        <button onClick={cerrar} aria-label="Cerrar" style={{ fontSize: 18, lineHeight: 1, color: '#6a6a68', background: 'transparent', border: 'none', cursor: 'pointer', padding: '0 4px', flexShrink: 0 }}>×</button>
+      </div>
+      {iosHelp && (
+        <div onClick={() => setIosHelp(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 9999, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', fontFamily: SANS }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: '16px 16px 0 0', padding: '24px 22px 32px', width: '100%', maxWidth: 460, boxShadow: '0 -8px 40px rgba(0,0,0,.2)' }}>
+            <div style={{ fontSize: 17, fontWeight: 700, color: '#1a1a18', marginBottom: 14 }}>Instalar la app en tu iPhone</div>
+            <ol style={{ margin: 0, paddingLeft: 20, fontSize: 14, color: '#3a3a32', lineHeight: 1.9 }}>
+              <li>Tocá el botón <strong>Compartir</strong> <span style={{ display: 'inline-flex', verticalAlign: 'middle' }}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#166534" strokeWidth="2"><path d="M12 16V4M8 8l4-4 4 4" /><path d="M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" /></svg></span> (abajo, en Safari)</li>
+              <li>Deslizá y elegí <strong>"Agregar a inicio"</strong></li>
+              <li>Tocá <strong>"Agregar"</strong> arriba a la derecha</li>
+            </ol>
+            <button onClick={() => setIosHelp(false)} style={{ marginTop: 22, width: '100%', padding: '12px 0', background: G, color: '#fff', border: 'none', borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: SANS }}>Entendido</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function AsistentePage({ injectedSession, onExit } = {}) {
   const [session, setSession] = useState(() => injectedSession || loadSession());
   // En la app única la sesión la maneja el shell: al expirar (401) salimos vía onExit;
@@ -231,11 +276,8 @@ function AsistentePage({ injectedSession, onExit } = {}) {
     try { if (Notification.permission === 'denied') return 'denied'; if (localStorage.getItem('pazque-asistente-push') === '1') return 'on'; } catch { /* */ }
     return Notification.permission === 'granted' ? 'idle' : 'idle';
   });
-  // Instalar PWA: en Chrome/Android capturamos beforeinstallprompt; en iOS no
-  // existe, así que mostramos la instrucción (Compartir → Agregar a inicio).
-  const [installEvt, setInstallEvt] = useState(null);
-  const [installHint, setInstallHint] = useState(false);
-  const [installDone, setInstallDone] = useState(false);
+  // Marca de la org (nombre) para el banner de instalar — "Instalá la app de <marca>".
+  const [brandName, setBrandName] = useState('');
   // Pasar pedido (admin): selector de clientes de la org → reusa PedidoCliente.
   const [clientes, setClientes] = useState(null);
   const [cliQuery, setCliQuery] = useState('');
@@ -256,16 +298,16 @@ function AsistentePage({ injectedSession, onExit } = {}) {
     } catch { /* red */ }
   }, [token, exit]);
   useEffect(() => { loadHome(); }, [loadHome]);
-  // Captura el prompt de instalación (Chrome/Edge/Android). Si ya está instalada
-  // no mostramos nada; en iOS mostramos la instrucción manual.
+  // Nombre de la marca (del manifest por-org) para el banner de instalar.
   useEffect(() => {
-    if (inStandalone()) return undefined;
-    const onBIP = (e) => { e.preventDefault(); setInstallEvt(e); };
-    const onInstalled = () => { setInstallDone(true); setInstallEvt(null); setInstallHint(false); };
-    window.addEventListener('beforeinstallprompt', onBIP);
-    window.addEventListener('appinstalled', onInstalled);
-    if (isIOS()) setInstallHint(true);
-    return () => { window.removeEventListener('beforeinstallprompt', onBIP); window.removeEventListener('appinstalled', onInstalled); };
+    let org = session?.org || session?.orgId;
+    try { if (!org) org = new URLSearchParams(window.location.search).get('org'); } catch { /* */ }
+    if (!org) return undefined;
+    let cancel = false;
+    fetch('/api/manifest?app=movil&org=' + encodeURIComponent(org)).then(r => r.json())
+      .then(m => { if (!cancel && m?.name && !/^pazque$/i.test(m.name)) setBrandName(m.name); }).catch(() => {});
+    return () => { cancel = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Carga perezosa de los clientes de la org para el selector de "Nuevo pedido".
   const loadClientes = useCallback(async () => {
@@ -277,11 +319,6 @@ function AsistentePage({ injectedSession, onExit } = {}) {
       else setClientes([]);
     } catch { setClientes([]); }
   }, [token, exit]);
-  const doInstall = async () => {
-    if (!installEvt) return;
-    try { installEvt.prompt(); const { outcome } = await installEvt.userChoice; if (outcome === 'accepted') setInstallDone(true); } catch { /* */ }
-    setInstallEvt(null);
-  };
   const openPedido = () => { setView('pedido'); if (clientes == null) loadClientes(); };
   useEffect(() => { try { localStorage.setItem(chatKey, JSON.stringify(msgs.slice(-40))); } catch { /* storage */ } }, [msgs, chatKey]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, view]);
@@ -518,6 +555,7 @@ function AsistentePage({ injectedSession, onExit } = {}) {
     <>
       <style>{CSS}</style>
       <div style={{ ...S.page, height: '100dvh' }}>
+        <InstallBanner brandNombre={brandName} />
         <div style={{ ...S.head, paddingBottom: 12, borderBottom: '0.5px solid #ececea' }}>
           <div style={S.av}>{(nombre[0] || 'P').toUpperCase()}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -528,17 +566,6 @@ function AsistentePage({ injectedSession, onExit } = {}) {
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto' }}>
-          {!installDone && (installEvt || installHint) && (
-            <div style={{ margin: '12px 16px 0', background: '#eaf5ef', borderRadius: 12, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Ic n="install" s={20} c={G} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#0f6e56' }}>Instalá la app en tu celular</div>
-                <div style={{ fontSize: 11.5, color: '#3b7a63' }}>{installEvt ? 'Acceso directo, sin navegador.' : 'Compartir → Agregar a inicio.'}</div>
-              </div>
-              {installEvt && <button onClick={doInstall} style={{ background: G, color: '#fff', border: 'none', borderRadius: 16, padding: '7px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: SANS, flexShrink: 0 }}>Instalar</button>}
-            </div>
-          )}
-
           <div style={{ ...S.card, marginTop: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#8a8a86', letterSpacing: .2, marginBottom: 10 }}>
               <Ic n="spark" s={14} c={G} /> Para atender hoy

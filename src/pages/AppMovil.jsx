@@ -75,6 +75,21 @@ async function refreshToken(s) {
 function MovilLogin({ onLogin }) {
   const [email, setEmail] = useState(''); const [pass, setPass] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  // Marca de la org (logo + nombre) para que el login se vea como el e-commerce
+  // de la distribuidora, no genérico de Pazque. El org sale del ?org= del link;
+  // el manifest ya resuelve logo+nombre por-org (mismo molde que el vendedor).
+  const [brand, setBrand] = useState({ name: '', logo: null });
+  useEffect(() => {
+    let org = null;
+    try { org = new URLSearchParams(window.location.search).get('org'); } catch { /* */ }
+    if (!org) return undefined;
+    let cancel = false;
+    fetch('/api/manifest?app=movil&org=' + encodeURIComponent(org))
+      .then(r => r.json())
+      .then(m => { if (cancel) return; const src = m?.icons?.[0]?.src; setBrand({ name: (m?.name && !/^pazque$/i.test(m.name)) ? m.name : '', logo: (src && !src.includes('pazque-logo')) ? src : null }); })
+      .catch(() => {});
+    return () => { cancel = true; };
+  }, []);
 
   const handle = async (e) => {
     e && e.preventDefault && e.preventDefault();
@@ -117,7 +132,10 @@ function MovilLogin({ onLogin }) {
     <div style={{ minHeight: '100dvh', background: '#f4f4f1', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, boxSizing: 'border-box', fontFamily: SANS }}>
       <div style={{ width: '100%', maxWidth: 360 }}>
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <img src="/pazque-logo.png" alt="Pazque" style={{ height: 26, objectFit: 'contain' }} onError={e => { e.target.style.display = 'none'; }} />
+          {brand.logo
+            ? <img src={brand.logo} alt={brand.name || 'Logo'} style={{ height: 52, maxWidth: 200, objectFit: 'contain' }} onError={e => { e.target.style.display = 'none'; }} />
+            : <img src="/pazque-logo.png" alt="Pazque" style={{ height: 26, objectFit: 'contain' }} onError={e => { e.target.style.display = 'none'; }} />}
+          {brand.name && <div style={{ fontSize: 17, fontWeight: 600, color: '#1a1a18', marginTop: 10 }}>{brand.name}</div>}
           <div style={{ fontSize: 13, color: '#6a6a68', marginTop: 8 }}>Ingresá con tu usuario</div>
         </div>
         <div style={{ display: 'grid', gap: 13 }}>

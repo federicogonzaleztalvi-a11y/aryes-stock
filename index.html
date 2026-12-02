@@ -71,10 +71,25 @@
           link.rel = 'manifest';
           link.href = app ? ('/api/manifest?app=' + app + (org ? '&org=' + encodeURIComponent(org) : '')) : '/api/manifest';
           document.head.appendChild(link);
+          // Ícono de "Agregar a inicio" (iOS): el <link apple-touch-icon> es estático
+          // y resuelve el org por Host. En /app-movil se entra por pazque.com?org=... →
+          // el Host es pazque.com y caería al logo de Pazque. Le pasamos el ?org para
+          // que baje el logo de la org (ej. Aryes), igual que el manifest.
+          if (org) {
+            var ti = document.querySelector('link[rel="apple-touch-icon"]');
+            if (ti) ti.setAttribute('href', '/api/touch-icon?org=' + encodeURIComponent(org));
+          }
+          // Título del "Agregar a inicio" (iOS): vendedor/asistente tienen sufijo fijo;
+          // la app única (movil) y cualquier ruta con ?org toman el nombre de la marca
+          // desde el manifest (ej. "Aryes LTDA"), no "Pazque".
           var appTitle = esVendedor ? 'Ventas' : esAsistente ? 'Asistente' : '';
           if (appTitle) {
             var t = document.querySelector('meta[name="apple-mobile-web-app-title"]');
             if (t) t.setAttribute('content', appTitle);
+          } else if (app === 'movil' || org) {
+            fetch(link.href).then(function (r) { return r.json(); }).then(function (m) {
+              if (m && m.name) { var t2 = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (t2) t2.setAttribute('content', m.short_name || m.name); }
+            }).catch(function () {});
           }
         } catch (e) { /* noop */ }
       })();
