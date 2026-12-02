@@ -100,7 +100,9 @@ function AsistentePage() {
   const chatKey = 'pazque-asistente-chat:' + (session?.email || 'anon');
   const [msgs, setMsgs] = useState(() => { try { const s = localStorage.getItem('pazque-asistente-chat:' + (loadSession()?.email || 'anon')); return s ? JSON.parse(s) : []; } catch { return []; } });
   const [input, setInput] = useState(''); const [busy, setBusy] = useState(false);
-  const endRef = useRef(null);
+  const [listening, setListening] = useState(false);
+  const endRef = useRef(null); const recRef = useRef(null);
+  const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
   const loadHome = useCallback(async () => {
     if (!token) return;
@@ -129,6 +131,20 @@ function AsistentePage() {
     finally { setBusy(false); }
   };
   const openChat = (q) => { setView('chat'); if (q) setTimeout(() => send(q), 60); };
+  // Voz: dictado por Web Speech API (español rioplatense). Al terminar, envía solo.
+  const toggleVoice = () => {
+    if (!SR) return;
+    if (listening) { try { recRef.current && recRef.current.stop(); } catch { /* */ } setListening(false); return; }
+    try {
+      const rec = new SR(); recRef.current = rec;
+      rec.lang = 'es-AR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      let fin = '';
+      rec.onresult = (e) => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const tr = e.results[i][0].transcript; t += tr; if (e.results[i].isFinal) fin += tr; } setInput(fin || t); };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => { setListening(false); const txt = fin.trim(); if (txt) send(txt); };
+      setListening(true); rec.start();
+    } catch { setListening(false); }
+  };
 
   if (!session) return (<><style>{CSS}</style><Login onLogin={s => { setSession(s); }} /></>);
 
@@ -165,8 +181,9 @@ function AsistentePage() {
             <div ref={endRef} />
           </div>
           <div style={{ display: 'flex', gap: 9, padding: '10px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '0.5px solid #ececea', background: '#f4f4f1', alignItems: 'center' }}>
-            <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder="Preguntá a Pazque AI…"
+            <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder={listening ? 'Escuchando…' : 'Preguntá a Pazque AI…'}
               style={{ flex: 1, padding: '12px 15px', fontSize: 16, border: '0.5px solid #e2e2de', borderRadius: 22, outline: 'none', background: '#fff' }} />
+            {SR && <button onClick={toggleVoice} aria-label={listening ? 'Detener dictado' : 'Dictar'} style={{ width: 44, height: 44, borderRadius: '50%', background: listening ? '#c0392b' : '#fff', color: listening ? '#fff' : G, border: '0.5px solid #e2e2de', fontSize: 18, cursor: 'pointer', flexShrink: 0 }}>{listening ? '■' : '🎤'}</button>}
             <button onClick={() => send()} disabled={busy} aria-label="Enviar" style={{ width: 44, height: 44, borderRadius: '50%', background: G, color: '#fff', border: 'none', fontSize: 20, cursor: 'pointer', flexShrink: 0, opacity: busy ? .5 : 1 }}>↑</button>
           </div>
         </div>

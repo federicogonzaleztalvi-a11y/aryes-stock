@@ -64,19 +64,22 @@ export default async function handler(req, res) {
   // app PROPIA, distinta de la del cliente. Distinto id + start_url para que el
   // sistema la trate como otra app y el ícono abra el login del vendedor.
   const isVendedor = String(req.query?.app || '') === 'vendedor';
+  // Variante "asistente": la PWA móvil del dueño (/asistente) se instala como app propia.
+  const isAsistente = String(req.query?.app || '') === 'asistente';
 
   // short_name: máximo ~12 chars para que entre bajo el ícono en el homescreen.
-  const shortName = isVendedor ? 'Ventas' : (name.length > 12 ? name.slice(0, 12) : name);
+  const shortName = isVendedor ? 'Ventas' : isAsistente ? 'Asistente' : (name.length > 12 ? name.slice(0, 12) : name);
 
   const manifest = {
-    id: isVendedor ? '/vendedor' : '/pedidos',
-    name: isVendedor ? `${name} · Ventas` : name,
+    id: isVendedor ? '/vendedor' : isAsistente ? '/asistente' : '/pedidos',
+    name: isVendedor ? `${name} · Ventas` : isAsistente ? `${name} · Asistente` : name,
     short_name: shortName,
     description: FALLBACK.description,
     // El start_url del vendedor lleva ?org cuando se conoce (del ?org= o del
     // dominio): así la app instalada abre /vendedor?org=... y el LOGIN ya muestra
     // el logo de la org desde la primera vez (antes no había forma de saberla).
-    start_url: isVendedor ? ('/vendedor' + (org ? '?org=' + encodeURIComponent(org) : '')) : '/pedidos',
+    start_url: isVendedor ? ('/vendedor' + (org ? '?org=' + encodeURIComponent(org) : ''))
+      : isAsistente ? ('/asistente' + (org ? '?org=' + encodeURIComponent(org) : '')) : '/pedidos',
     scope: '/',
     display: 'standalone',
     background_color: '#f5f5f7',
