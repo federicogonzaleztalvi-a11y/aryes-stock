@@ -80,12 +80,23 @@ export default async function handler(req, res) {
       // a `clients` fallaba cuando la función corre con rol anon (anon no tiene
       // grant de UPDATE en clients). La RPC corre con permisos del dueño, re-valida
       // el token adentro (sin IDOR) y sólo toca columnas de la whitelist.
-      const r = await fetch(`${SB_URL}/rest/v1/rpc/portal_save_profile`, {
+      const callSave = () => fetch(`${SB_URL}/rest/v1/rpc/portal_save_profile`, {
         method: 'POST',
         headers: { ...H, 'Content-Type': 'application/json' },
         body: JSON.stringify({ p_token: getBearerToken(req), p_patch: patch }),
       });
-      if (!r.ok) return res.status(502).json({ error: 'No se pudieron guardar los datos' });
+      let r = await callSave();
+      // Reintento único ante un 5xx transitorio del gateway de Supabase (la causa
+      // más probable del 502 esporádico al confirmar): un segundo intento salva el
+      // caso sin que el comprador vea el error ni pierda el pedido.
+      if (!r.ok && r.status >= 500) r = await callSave();
+      if (!r.ok) {
+        // Dejamos el status + cuerpo reales en los logs de Vercel para diagnosticar
+        // si vuelve a fallar (hoy el 502 era opaco: no sabíamos qué devolvía la RPC).
+        const detail = await r.text().catch(() => '');
+        console.error('[perfil] portal_save_profile fallo', r.status, String(detail).slice(0, 300));
+        return res.status(502).json({ error: 'No se pudieron guardar los datos' });
+      }
       const out = await r.json().catch(() => null);
       if (out === 'invalid_session') return res.status(401).json({ error: 'Sesión inválida' });
       // Fase C — auto-landing: si el comprador declaró si tiene RUT o no, lo
