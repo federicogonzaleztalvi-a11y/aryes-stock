@@ -1996,7 +1996,7 @@ function ProductDetail({ item, carrito, onAdd, onRemove, onSetQty, brandCfg, isM
 }
 
 // ── Historial ─────────────────────────────────────────────────────────────────
-function HistorialPedidos({ session, onReordenar, onSessionExpired }) {
+function HistorialPedidos({ session, onReordenar, onSessionExpired, seguimiento, brandNombre }) {
   const [pedidos, setPedidos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expand,  setExpand]  = useState(null);
@@ -2030,7 +2030,7 @@ function HistorialPedidos({ session, onReordenar, onSessionExpired }) {
   };
 
   const EST = {
-    pendiente:  { label: 'Pendiente',  color: '#d97706', bg: '#fffbeb' },
+    pendiente:  { label: 'Recibido',   color: '#059669', bg: '#f0fdf4' },
     importada:  { label: 'Confirmado', color: '#059669', bg: '#f0fdf4' },
     importado:  { label: 'Confirmado', color: '#059669', bg: '#f0fdf4' },
     confirmada: { label: 'Confirmado', color: '#059669', bg: '#f0fdf4' },
@@ -2125,7 +2125,7 @@ function HistorialPedidos({ session, onReordenar, onSessionExpired }) {
   if (!pedidos.length) return (
     <div style={{ textAlign: 'center', padding: 60 }}>
       <div style={{ fontSize: 15, fontWeight: 600, color: '#1a1a18', marginBottom: 6 }}>Sin pedidos aún</div>
-      <div style={{ fontSize: 13, color: '#6a6a68' }}>Tus pedidos confirmados aparecerán acá</div>
+      <div style={{ fontSize: 13, color: '#6a6a68' }}>Tus pedidos aparecerán acá</div>
     </div>
   );
 
@@ -2172,6 +2172,24 @@ function HistorialPedidos({ session, onReordenar, onSessionExpired }) {
                   <div style={{ marginTop: 12, fontSize: 12, fontWeight: 600, color: '#ef4444',
                     background: '#fef2f2', borderRadius: 8, padding: '8px 12px' }}>
                     Este pedido fue cancelado.
+                  </div>
+                ) : !seguimiento ? (
+                  /* Org que NO trabaja los estados dentro de Pazque (toma pedidos y
+                     despacha por su ERP/WhatsApp): en vez de un stepper de 4 pasos con
+                     3 nodos muertos que nunca avanzan —el pedido quedaba "clavado en
+                     Pendiente"— mostramos UN solo nodo honesto: "Recibido". Cierra el
+                     loop del comprador sin prometer un seguimiento que nadie va a mover. */
+                  <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 11 }}>
+                    <div style={{ width: 24, height: 24, borderRadius: '50%', background: G, flexShrink: 0,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1a1a18' }}>Pedido recibido</div>
+                      <div style={{ fontSize: 11, color: '#6a6a68', lineHeight: 1.45 }}>
+                        {(brandNombre || 'El distribuidor') + ' ya lo tiene y se pone en contacto para coordinar la entrega.'}
+                      </div>
+                    </div>
                   </div>
                 ) : (() => {
                   const PASOS = ['Recibido', 'Preparando', 'En camino', 'Entregado'];
@@ -6240,7 +6258,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
             Volver al catálogo
           </button>
           <h1 style={{ fontSize: 18, fontWeight: 600, color: '#1a1a18', marginBottom: 16 }}>Mis pedidos</h1>
-          <HistorialPedidos session={session} onSessionExpired={logout} onReordenar={order => {
+          <HistorialPedidos session={session} onSessionExpired={logout} seguimiento={brandCfg?.seguimientoPedidos} brandNombre={brandNombre} onReordenar={order => {
             // MEDIO: validar contra el catálogo ACTUAL. Un pedido viejo puede tener
             // productos discontinuados / sin stock; antes se metían igual al carrito
             // y fallaba recién al confirmar. Sólo agregamos los disponibles y avisamos.
