@@ -356,6 +356,17 @@ function buildResumen(overview, ranking, kpi) {
   };
 }
 
+// Clientes del hallazgo (del ranking que el panel ya tiene), ordenados por
+// relevancia para "resolver a fondo". Se le pasan a la IA junto al detalle del #1.
+function clientesDeHallazgo(tipo, ranking) {
+  let list = [];
+  if (tipo === 'perdidos') list = ranking.filter(KPI_DEF.perdidos.pred).sort((a, b) => b.ventas0 - a.ventas0);
+  else if (tipo === 'decrecen') list = ranking.filter((x) => (x.clase === 'A' || x.clase === 'B') && KPI_DEF.decrecen.pred(x)).sort((a, b) => (b.ventas0 - b.ventas12) - (a.ventas0 - a.ventas12));
+  else if (tipo === 'nuevos') list = ranking.filter(KPI_DEF.nuevos.pred).sort((a, b) => b.ventas12 - a.ventas12);
+  else if (tipo === 'crecen') list = ranking.filter(KPI_DEF.crecen.pred).sort((a, b) => (b.ventas12 - b.ventas0) - (a.ventas12 - a.ventas0));
+  return list.slice(0, 8).map((x) => ({ nombre: x.nombre || x.rs, rs: x.rs, ventas12: Math.round(x.ventas12 || 0), ventas0: Math.round(x.ventas0 || 0) }));
+}
+
 export default function SalesInsights({ isAdmin, page }) {
   const [status, setStatus] = useState(undefined);   // undefined=cargando, null=sin datos, obj=con datos
   const [overview, setOverview] = useState(null);
@@ -375,6 +386,7 @@ export default function SalesInsights({ isAdmin, page }) {
   const [fichaLoading, setFichaLoading] = useState(false);
   const [reading, setReading] = useState('');          // resumen en texto (IA)
   const [readingLoading, setReadingLoading] = useState(false);
+  const [resolver, setResolver] = useState(null);      // "resolver a fondo" de un hallazgo
   const fileRef = useRef(null);
   const rankingRef = useRef(null);
 
@@ -388,6 +400,44 @@ export default function SalesInsights({ isAdmin, page }) {
       if (r.ok) setFicha(await r.json());
     } catch { /* noop */ } finally { setFichaLoading(false); }
   }, [canal, corte]);
+
+  // "Resolver a fondo": la IA arma un plan de acción + un WhatsApp para el grupo
+  // del hallazgo. Reusa el ranking (ya en memoria) y la ficha del #1 (endpoint
+  // existente); cachea por snapshot. Degradación suave si la IA no responde.
+  const abrirResolver = useCallback(async (h, ov) => {
+    const clientes = clientesDeHallazgo(h.key, ov.ranking || []);
+    setResolver({ tipo: h.key, titulo: h.titulo, loading: true, clientes });
+    const snapKey = 'pazque-action-v1-' + JSON.stringify({ t: h.key, c: corte, ca: canal, r: rango, v: vendedor, n: clientes.map((x) => x.rs) });
+    try {
+      const cached = localStorage.getItem(snapKey);
+      if (cached) { const d = JSON.parse(cached); setResolver({ tipo: h.key, titulo: h.titulo, loading: false, clientes, plan: d.plan, mensaje: d.mensaje }); return; }
+    } catch { /* private mode */ }
+    // Detalle del cliente #1 (qué dejó de llevar / qué más compra) para concretar.
+    let top = null;
+    try {
+      if (clientes[0]) {
+        const qs = new URLSearchParams({ action: 'ficha', rs: clientes[0].rs });
+        if (canal) qs.set('canal', canal);
+        if (corte) qs.set('corte', corte);
+        const rf = await fetch('/api/sales-analytics?' + qs.toString(), { headers: getAuthHeaders() });
+        if (rf.ok) { const f = await rf.json(); top = { nombre: f.nombre || f.rs, perdidos: f.perdidos, top: f.topProductos, analisis: f.analisis }; }
+      }
+    } catch { /* sin ficha → la IA trabaja con los números del grupo igual */ }
+    try {
+      const r = await fetch('/api/sales-action', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ tipo: h.key, ventana: ov.ventana, clientes, top }),
+      });
+      const d = r.ok ? await r.json() : null;
+      if (d && Array.isArray(d.plan)) {
+        setResolver({ tipo: h.key, titulo: h.titulo, loading: false, clientes, plan: d.plan, mensaje: d.mensaje || '' });
+        try { localStorage.setItem(snapKey, JSON.stringify({ plan: d.plan, mensaje: d.mensaje || '' })); } catch { /* noop */ }
+      } else {
+        setResolver({ tipo: h.key, titulo: h.titulo, loading: false, clientes, error: true });
+      }
+    } catch { setResolver({ tipo: h.key, titulo: h.titulo, loading: false, clientes, error: true }); }
+  }, [canal, corte, rango, vendedor]);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -687,10 +737,17 @@ export default function SalesInsights({ isAdmin, page }) {
                       <div style={{ fontSize: 13, fontWeight: 700, color: c.fg }}>{h.titulo}</div>
                       <div style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.45, flex: 1 }}>{h.sub}</div>
                       {h.filtro && (
-                        <button onClick={() => verKpi(h.filtro)}
-                          style={{ alignSelf: 'flex-start', marginTop: 2, background: '#fff', border: `1px solid ${c.bd}`, color: c.fg, fontSize: 11, fontWeight: 700, padding: '5px 11px', borderRadius: 8, cursor: 'pointer' }}>
-                          {h.cta} ›
-                        </button>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                          <button onClick={() => verKpi(h.filtro)}
+                            style={{ background: '#fff', border: `1px solid ${c.bd}`, color: c.fg, fontSize: 11, fontWeight: 700, padding: '5px 11px', borderRadius: 8, cursor: 'pointer' }}>
+                            {h.cta} ›
+                          </button>
+                          <button onClick={() => abrirResolver(h, overview)}
+                            style={{ background: c.fg, border: `1px solid ${c.fg}`, color: '#fff', fontSize: 11, fontWeight: 700, padding: '5px 11px', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+                            ¿Qué hago?
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
@@ -848,6 +905,87 @@ export default function SalesInsights({ isAdmin, page }) {
       {(ficha || fichaLoading) && (
         <FichaModal ficha={ficha} loading={fichaLoading} onClose={() => { setFicha(null); setFichaLoading(false); }} />
       )}
+
+      {resolver && (
+        <ResolverModal data={resolver} onClose={() => setResolver(null)} onVerClientes={(k) => { setResolver(null); verKpi(k); }} />
+      )}
+    </div>
+  );
+}
+
+// ── Modal: "resolver a fondo" un hallazgo (plan de acción + WhatsApp de la IA) ──
+function ResolverModal({ data, onClose, onVerClientes }) {
+  const [copiado, setCopiado] = useState(false);
+  const copiar = () => {
+    try {
+      navigator.clipboard.writeText(data.mensaje || '');
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 1800);
+    } catch { /* clipboard bloqueado */ }
+  };
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 9000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 16px', overflowY: 'auto' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 560, boxShadow: '0 12px 40px rgba(0,0,0,.25)' }}>
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid #f0f0ef', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: G, letterSpacing: '.4px', marginBottom: 4 }}>PLAN DE ACCIÓN</div>
+            <div style={{ fontFamily: 'Playfair Display,serif', fontSize: 19, color: '#1a1a1a', lineHeight: 1.2 }}>{data.titulo}</div>
+          </div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 22, color: '#9a9a98', cursor: 'pointer', lineHeight: 1 }}>×</button>
+        </div>
+
+        <div style={{ padding: 22 }}>
+          {data.loading && (
+            <div style={{ padding: '24px 0', textAlign: 'center', color: '#9a9a98', fontSize: 13 }}>Pensando el plan…</div>
+          )}
+          {!data.loading && data.error && (
+            <div style={{ fontSize: 13, color: '#6b7280' }}>No pude armar el plan ahora. Probá de nuevo en un momento.</div>
+          )}
+          {!data.loading && !data.error && (
+            <>
+              {data.plan?.length > 0 && (
+                <ol style={{ margin: '0 0 18px', paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {data.plan.map((p, i) => (
+                    <li key={i} style={{ fontSize: 13.5, color: '#374151', lineHeight: 1.5 }}>{p}</li>
+                  ))}
+                </ol>
+              )}
+
+              {data.mensaje && (
+                <div style={{ marginBottom: 16 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#374151', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="#25D366" stroke="none"><path d="M12 2a10 10 0 0 0-8.6 15l-1.3 4.7 4.8-1.3A10 10 0 1 0 12 2Z" /></svg>
+                    Mensaje para {data.clientes?.[0]?.nombre || 'el cliente'}
+                  </div>
+                  <div style={{ background: '#f6f8f4', border: '1px solid #e3edd8', borderRadius: 10, padding: '12px 14px', fontSize: 13, color: '#1a1a1a', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{data.mensaje}</div>
+                  <button onClick={copiar}
+                    style={{ marginTop: 8, background: copiado ? G : '#fff', color: copiado ? '#fff' : G, border: `1px solid ${G}`, fontSize: 12, fontWeight: 700, padding: '6px 14px', borderRadius: 8, cursor: 'pointer' }}>
+                    {copiado ? '✓ Copiado' : 'Copiar mensaje'}
+                  </button>
+                </div>
+              )}
+
+              {data.clientes?.length > 0 && (
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#9a9a98', marginBottom: 6 }}>CLIENTES DEL GRUPO</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {data.clientes.slice(0, 6).map((x) => (
+                      <div key={x.rs} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, padding: '3px 0', borderBottom: '1px solid #f5f5f4' }}>
+                        <span style={{ color: '#374151' }}>{x.nombre}</span>
+                        <span style={{ color: '#9a9a98', whiteSpace: 'nowrap' }}>{fmtMoney(x.ventas12)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={() => onVerClientes(data.tipo)}
+                    style={{ marginTop: 10, background: 'none', border: 'none', color: G, cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: 0 }}>
+                    Ver todos en la tabla ›
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
