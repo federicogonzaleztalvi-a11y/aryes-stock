@@ -155,6 +155,54 @@ async function loadRows(org, canal = '') {
   return all;
 }
 
+// ── Atribución por vendedor ───────────────────────────────────────────────────
+// sales_lines no guarda el vendedor; lo resolvemos cruzando la razón social de la
+// venta con el cliente (clients.name) y su vendedor asignado (clients.vendedor_id,
+// que guarda el email/usuario del vendedor). Match por nombre normalizado. Los
+// clientes del ERP que no matcheen ningún cliente cargado caen en "sin asignar".
+const normName = (s) => String(s || '').toLowerCase().normalize('NFD')
+  .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Mapa normName(razón social) → vendedor_id (email). Clientes sin vendedor quedan
+// con '' (sin asignar).
+async function fetchClientVendors(org) {
+  const svcH = { apikey: SB_SVC, Authorization: 'Bearer ' + SB_SVC, Accept: 'application/json' };
+  const map = new Map();
+  let from = 0;
+  for (;;) {
+    const r = await fetch(
+      `${SB_URL}/rest/v1/clients?org_id=eq.${encodeURIComponent(org)}&select=name,vendedor_id`,
+      { headers: { ...svcH, Range: `${from}-${from + PAGE - 1}`, 'Range-Unit': 'items' } }
+    );
+    if (!r.ok) break;
+    const rows = await r.json();
+    for (const c of rows) {
+      const k = normName(c.name);
+      if (k && !map.has(k)) map.set(k, c.vendedor_id || '');
+    }
+    if (rows.length < PAGE) break;
+    from += PAGE;
+  }
+  return map;
+}
+
+// Lista de vendedores de la org (email → nombre lindo) para el selector del panel.
+async function fetchVendorLabels(org) {
+  const svcH = { apikey: SB_SVC, Authorization: 'Bearer ' + SB_SVC, Accept: 'application/json' };
+  const r = await fetch(
+    `${SB_URL}/rest/v1/users?org_id=eq.${encodeURIComponent(org)}&select=email,username,name,role,codigo`,
+    { headers: svcH }
+  );
+  const map = new Map();
+  if (r.ok) {
+    for (const u of await r.json()) {
+      const id = u.email || u.username || u.name;
+      if (id) map.set(id, (u.name || u.username || id) + (u.codigo ? ' (' + u.codigo + ')' : ''));
+    }
+  }
+  return map;
+}
+
 // ── helpers de fecha (todo en UTC, fechas 'YYYY-MM-DD') ──
 const ymd  = (d) => d.toISOString().slice(0, 10);
 const addMonths = (d, n) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + n); return x; };
@@ -283,24 +331,51 @@ export default async function handler(req, res) {
       const clientes = new Set(rows.map(r => r.razon_social)).size;
       let mercado = 0, portal = 0;
       for (const r of rows) { if (r.canal === 'portal') portal++; else mercado++; }
+
+      // Vendedores con cartera que tiene ventas (para el selector del panel).
+      const vendMap = await fetchClientVendors(org);
+      const salesNames = new Set(rows.map(r => normName(r.razon_social)));
+      const counts = new Map(); let sinAsignar = 0;
+      for (const n of salesNames) {
+        const vid = vendMap.get(n) || '';
+        if (vid) counts.set(vid, (counts.get(vid) || 0) + 1);
+        else sinAsignar++;
+      }
+      const labels = await fetchVendorLabels(org);
+      const vendedores = [...counts.entries()]
+        .map(([id, n]) => ({ id, label: labels.get(id) || id, nClientes: n }))
+        .sort((a, b) => b.nClientes - a.nClientes);
+
       return res.status(200).json({
         lines: rows.length, clientes,
         desde: rows[0].fecha, hasta: rows[rows.length - 1].fecha,
         canales: { mercado, portal },
+        vendedores, sinAsignar,
       });
     }
 
     // ── overview: ranking + KPIs + mensual + familias ──
     if (action === 'overview') {
       const canal = ['mercado', 'portal'].includes(req.query.canal) ? req.query.canal : '';
-      const rows = await loadRows(org, canal);
+      let rows = await loadRows(org, canal);
       if (!rows.length) return res.status(200).json({ empty: true });
+
+      // Filtro por vendedor: nos quedamos con las ventas de los clientes asignados
+      // a ese vendedor (o sin asignar). Scopea TODO el panel a su cartera.
+      const vendedor = req.query.vendedor || '';
+      if (vendedor) {
+        const vendMap = await fetchClientVendors(org);
+        rows = rows.filter(r => {
+          const vid = vendMap.get(normName(r.razon_social)) || '';
+          return vendedor === 'sin-asignar' ? !vid : vid === vendedor;
+        });
+        if (!rows.length) return res.status(200).json({ empty: true });
+      }
 
       const rango = ['3m', '6m', '12m', 'ytd'].includes(req.query.rango) ? req.query.rango : '12m';
       const maxIso = rows[rows.length - 1].fecha;
       const corte = req.query.corte ? new Date(req.query.corte + 'T00:00:00Z') : cortePorDefecto(maxIso);
       const W = resolveVentana(rango, corte);
-      const a12 = W.desde, a24 = W.desdePrev;    // alias: ventana actual / previa
 
       const rk = rankingABC(rows, W.desde, corte);
       const v12 = sumByClient(rows, W.desde, W.hasta);

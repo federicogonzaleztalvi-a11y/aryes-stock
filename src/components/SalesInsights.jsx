@@ -369,6 +369,7 @@ export default function SalesInsights({ isAdmin, page }) {
   const [canal, setCanal] = useState('');              // '' = todos · 'mercado' · 'portal'
   const [corte, setCorte] = useState('');              // '' = último mes completo
   const [rango, setRango] = useState('12m');           // 12m · 6m · 3m · ytd
+  const [vendedor, setVendedor] = useState('');        // '' = toda la compañía · email · 'sin-asignar'
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [ficha, setFicha] = useState(null);           // detalle de cliente abierto
   const [fichaLoading, setFichaLoading] = useState(false);
@@ -397,13 +398,14 @@ export default function SalesInsights({ isAdmin, page }) {
     } catch { setStatus(null); }
   }, []);
 
-  const loadOverview = useCallback(async (canalArg = '', corteArg = '', rangoArg = '12m') => {
+  const loadOverview = useCallback(async (canalArg = '', corteArg = '', rangoArg = '12m', vendedorArg = '') => {
     setOverviewLoading(true);
     try {
       const qs = new URLSearchParams({ action: 'overview' });
       if (canalArg) qs.set('canal', canalArg);
       if (corteArg) qs.set('corte', corteArg);
       if (rangoArg && rangoArg !== '12m') qs.set('rango', rangoArg);
+      if (vendedorArg) qs.set('vendedor', vendedorArg);
       const r = await fetch('/api/sales-analytics?' + qs.toString(), { headers: getAuthHeaders() });
       if (!r.ok) return;
       const d = await r.json();
@@ -412,7 +414,7 @@ export default function SalesInsights({ isAdmin, page }) {
   }, []);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
-  useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte, rango); }, [status, open, page, canal, corte, rango, loadOverview]);
+  useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte, rango, vendedor); }, [status, open, page, canal, corte, rango, vendedor, loadOverview]);
 
   // Resumen en texto (IA): cuando hay overview, lo redacta el server a partir de
   // los números que YA tenemos. Se cachea por snapshot de datos en localStorage →
@@ -619,6 +621,17 @@ export default function SalesInsights({ isAdmin, page }) {
                 </button>
               ))}
             </div>
+          )}
+          {status.vendedores?.length > 0 && (
+            <label style={{ fontSize: 12, color: '#6b7280', display: 'flex', alignItems: 'center', gap: 6 }}>
+              Vendedor
+              <select value={vendedor} onChange={(e) => { setVendedor(e.target.value); setFiltroKpi(''); setShowAll(false); }}
+                style={{ fontSize: 12, padding: '4px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#fff', color: '#374151', cursor: 'pointer' }}>
+                <option value="">Toda la compañía</option>
+                {status.vendedores.map((v) => <option key={v.id} value={v.id}>{v.label} · {v.nClientes}</option>)}
+                {status.sinAsignar > 0 && <option value="sin-asignar">Sin asignar · {status.sinAsignar}</option>}
+              </select>
+            </label>
           )}
           {(() => {
             const opts = monthEndOptions(status.desde, status.hasta);
