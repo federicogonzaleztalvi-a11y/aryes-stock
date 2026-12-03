@@ -67,6 +67,15 @@
           var app = esVendedor ? 'vendedor' : esAsistente ? 'asistente' : esMovil ? 'movil' : '';
           var org = '';
           try { org = new URLSearchParams(location.search).get('org') || ''; } catch (e2) {}
+          // Si no vino ?org (p.ej. abrís la app instalada o tipeás /app-movil a mano),
+          // resolvemos la org desde la sesión guardada → el ícono/nombre del homescreen
+          // y el manifest igual toman la marca de la distribuidora, no "Pazque".
+          if (!org) {
+            try {
+              var ss = JSON.parse(localStorage.getItem('pazque-movil-session') || localStorage.getItem('pazque-vendedor-session') || localStorage.getItem('aryes-session') || 'null');
+              if (ss) org = ss.org || ss.orgId || '';
+            } catch (e3) {}
+          }
           var link = document.createElement('link');
           link.rel = 'manifest';
           link.href = app ? ('/api/manifest?app=' + app + (org ? '&org=' + encodeURIComponent(org) : '')) : '/api/manifest';
