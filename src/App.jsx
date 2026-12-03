@@ -23,6 +23,7 @@ const MovimientosTab = lazyWithRetry(() => import('./tabs/MovimientosTab.jsx'));
 const ConteoTab = lazyWithRetry(() => import('./tabs/ConteoTab.jsx'));
 const DevolucionesTab = lazyWithRetry(() => import('./tabs/DevolucionesTab.jsx'));
 const ClientesTab = lazyWithRetry(() => import('./tabs/ClientesTab.jsx'));
+const SalesInsights = lazyWithRetry(() => import('./components/SalesInsights.jsx'));
 const PackingTab = lazyWithRetry(() => import('./tabs/PackingTab.jsx'));
 const ImportTab = lazyWithRetry(() => import('./tabs/ImportTab.jsx'));
 const ImportClientesTab = lazyWithRetry(() => import('./tabs/ImportClientesTab.jsx'));
@@ -1078,6 +1079,7 @@ Generado desde Pazque.`;
         {activeTab==="integraciones"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><ConfigInline session={session} suppliers={suppliers} setSuppliers={setSuppliers} settingsTab="integraciones" setSettingsTab={setSettingsTab} emailCfg={emailCfg} setEmailCfg={setEmailCfg} enriched={enriched} sendAlertEmail={sendAlertEmail} EmailSettings={EmailSettings} totalLead={totalLead} tfCols={tfCols} brandCfg={brandCfg} setBrandCfg={setBrandCfg} integrationsOnly/></Suspense></ErrorBoundary>}
         {activeTab==="lotes"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><LotesTab /></Suspense></ErrorBoundary>}
       {activeTab==="clientes"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><ClientesTab /></Suspense></ErrorBoundary>}
+      {activeTab==="inteligencia"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><SalesInsights isAdmin={session?.role==='admin'} page /></Suspense></ErrorBoundary>}
       {activeTab==="precios"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><PreciosListasTab /></Suspense></ErrorBoundary>}
       {activeTab==="descuentos"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><DescuentosTab /></Suspense></ErrorBoundary>}
       {activeTab==="movimientos"&&<ErrorBoundary><Suspense fallback={<TabLoader />}><MovimientosTab /></Suspense></ErrorBoundary>}

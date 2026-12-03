@@ -89,6 +89,7 @@ const NAV_ALL = [
   { id: 'compras',        label: 'Compras',           icon: 'compras' },
   { id: 'packing',        label: 'Packing',           icon: 'packing' },
   { id: 'batch-picking',  label: 'Batch Picking',     icon: 'batch-picking' },
+  { id: 'inteligencia',   label: 'Inteligencia',      icon: 'kpis' },
   { id: 'informes',       label: 'Informes',          icon: 'informes' },
   { id: 'analytics',      label: 'Analítica web',     icon: 'analytics' },
   { id: 'campanias',      label: 'Campañas Meta',     icon: 'campanias' },
@@ -106,10 +107,10 @@ const NAV_ALL = [
 ];
 
 const DEFAULT_NAV_ROLES = {
-  admin:    ['dashboard','inventory','orders','suppliers','clientes','prospectos','ventas','portal-vende','portal','facturacion','movimientos','lotes','deposito','rutas','tracking','kpis','resultados','recepcion','compras','informes','analytics','campanias','mensajes','demanda','audit','importar','importar-clientes','scanner','integraciones','config','conteo','devoluciones','packing','precios','descuentos','transferencias','batch-picking'],
+  admin:    ['dashboard','inventory','orders','suppliers','clientes','prospectos','ventas','portal-vende','portal','facturacion','movimientos','lotes','deposito','rutas','tracking','kpis','resultados','recepcion','compras','inteligencia','informes','analytics','campanias','mensajes','demanda','audit','importar','importar-clientes','scanner','integraciones','config','conteo','devoluciones','packing','precios','descuentos','transferencias','batch-picking'],
   operador: ['dashboard','inventory','movimientos','lotes','deposito','transferencias','rutas','tracking','recepcion','scanner'],
-  vendedor: ['dashboard','clientes','ventas','portal-vende','facturacion','kpis','resultados','informes','descuentos'],
-  contador: ['dashboard','facturacion','movimientos','resultados','portal-vende','informes','clientes','compras'],
+  vendedor: ['dashboard','clientes','ventas','portal-vende','facturacion','kpis','resultados','inteligencia','informes','descuentos'],
+  contador: ['dashboard','facturacion','movimientos','resultados','portal-vende','inteligencia','informes','clientes','compras'],
 };
 
 // Dynamic NAV_ROLES — reads custom_roles from brandCfg if available
@@ -129,7 +130,7 @@ const NAV_GROUPS = [
   { label: 'Principal',   ids: ['dashboard','inventory','orders','suppliers','precios'] },
   { label: 'Operaciones', ids: ['movimientos','lotes','deposito','transferencias','rutas','tracking','recepcion','compras','scanner'] },
   { label: 'Comercial',   ids: ['clientes','prospectos','ventas','portal-vende','portal','facturacion','descuentos','mensajes'] },
-  { label: 'Análisis',    ids: ['kpis','resultados','informes','analytics','campanias','demanda','audit'] },
+  { label: 'Análisis',    ids: ['inteligencia','kpis','resultados','informes','analytics','campanias','demanda','audit'] },
   { label: 'Sistema',     ids: ['importar','integraciones','config'] },
 ];
 

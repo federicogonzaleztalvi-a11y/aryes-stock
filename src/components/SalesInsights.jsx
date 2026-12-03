@@ -18,6 +18,12 @@ import { getAuthHeaders } from '../lib/constants.js';
 const G = '#3a7d1e';
 const CHUNK = 2500;                       // filas por tanda (server tope 3000)
 const CLASE_COLOR = { A: '#059669', B: '#d97706', C: '#9ca3af' };
+// Tonos del bloque "Para esta semana" (hallazgos con acción).
+const TONE = {
+  alert: { bg: '#fef2f2', bd: '#fecaca', fg: '#dc2626' },
+  warn:  { bg: '#fffbeb', bd: '#fde68a', fg: '#b45309' },
+  good:  { bg: '#f0fdf4', bd: '#bbf7d0', fg: '#15803d' },
+};
 
 // Buckets de los KPI: mismo criterio que el server (a=ventas12, b=ventas0), para
 // poder filtrar el ranking al clickear una tarjeta y mostrar QUIÉNES son.
@@ -255,10 +261,80 @@ function parseInforme(arrayBuffer) {
   return rows;
 }
 
-export default function SalesInsights({ isAdmin }) {
+// Hallazgos "con acción" derivados del overview (0 costo de LLM: todo del SQL que
+// ya devolvió /api/sales-analytics). Priorizados: primero lo que hace perder plata.
+function buildHallazgos(overview, ranking, kpi) {
+  const out = [];
+  const plural = (n) => (n > 1 ? 's' : '');
+
+  // 1) Dejaron de comprar — recuperables (lo más urgente).
+  const perdidos = ranking.filter(KPI_DEF.perdidos.pred);
+  if (perdidos.length) {
+    const val = perdidos.reduce((s, x) => s + (x.ventas0 || 0), 0);
+    out.push({
+      key: 'perdidos', tone: 'alert',
+      titulo: `${perdidos.length} cliente${plural(perdidos.length)} dejaron de comprar`,
+      sub: `Compraban ${fmtMoney(val)} al año y este período no compraron nada. Entrá a cada uno y mirá qué dejó de llevar.`,
+      cta: 'Ver quiénes son', filtro: 'perdidos',
+    });
+  }
+
+  // 2) Clientes grandes (A/B) cayendo — plata en riesgo.
+  const decr = ranking.filter((x) => (x.clase === 'A' || x.clase === 'B') && KPI_DEF.decrecen.pred(x));
+  if (decr.length) {
+    const val = decr.reduce((s, x) => s + Math.max(0, (x.ventas0 || 0) - (x.ventas12 || 0)), 0);
+    out.push({
+      key: 'decrecen', tone: 'warn',
+      titulo: `${decr.length} cliente${plural(decr.length)} importante${plural(decr.length)} cayendo`,
+      sub: `Clase A/B comprando menos — ${fmtMoney(val)} menos que el año anterior. Contactalos antes de perderlos.`,
+      cta: 'Ver clientes', filtro: 'decrecen',
+    });
+  }
+
+  // 3) Familia que más cae (−10%+).
+  if (overview.familias?.length) {
+    const fam = overview.familias
+      .filter((f) => f.previo > 0 && f.actual < f.previo * 0.9)
+      .map((f) => ({ ...f, caida: f.previo - f.actual }))
+      .sort((a, b) => b.caida - a.caida)[0];
+    if (fam && fam.caida > 0) {
+      const pct = Math.round((fam.actual / fam.previo - 1) * 100);
+      out.push({
+        key: 'familia', tone: 'warn',
+        titulo: `${fam.familia || 'Una familia'} cae ${pct}%`,
+        sub: `${fmtMoney(fam.caida)} menos que el período anterior. Revisá precio, stock o si un competidor te la está comiendo.`,
+        cta: null,
+      });
+    }
+  }
+
+  // 4) Nuevos — afianzarlos.
+  if (kpi.nuevos > 0) {
+    out.push({
+      key: 'nuevos', tone: 'good',
+      titulo: `${kpi.nuevos} cliente${plural(kpi.nuevos)} nuevo${plural(kpi.nuevos)}`,
+      sub: 'Empezaron a comprar este período. Reforzá el vínculo para que repitan.',
+      cta: 'Ver nuevos', filtro: 'nuevos',
+    });
+  }
+
+  // 5) Creciendo — momento de ofrecerles más.
+  if (kpi.crecen > 0) {
+    out.push({
+      key: 'crecen', tone: 'good',
+      titulo: `${kpi.crecen} cliente${plural(kpi.crecen)} creciendo`,
+      sub: 'Compran 10%+ que antes. Buen momento para ofrecerles más surtido.',
+      cta: 'Ver clientes', filtro: 'crecen',
+    });
+  }
+
+  return out;
+}
+
+export default function SalesInsights({ isAdmin, page }) {
   const [status, setStatus] = useState(undefined);   // undefined=cargando, null=sin datos, obj=con datos
   const [overview, setOverview] = useState(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!page);
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState('');
   const [err, setErr] = useState('');
@@ -307,7 +383,7 @@ export default function SalesInsights({ isAdmin }) {
   }, []);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
-  useEffect(() => { if (status && status.lines > 0 && open) loadOverview(canal, corte); }, [status, open, canal, corte, loadOverview]);
+  useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte); }, [status, open, page, canal, corte, loadOverview]);
 
   async function onFile(e) {
     const file = e.target.files?.[0];
@@ -379,6 +455,8 @@ export default function SalesInsights({ isAdmin }) {
   // es ver quiénes son); si no, el top 12 con botón "ver más".
   const rankShown = (showAll || filtroKpi) ? rankFiltered : rankFiltered.slice(0, 12);
   const maxMes = overview ? Math.max(1, ...overview.meses.map((m) => Math.max(overview.mesActual[m] || 0, overview.mesPrev[m] || 0))) : 1;
+  const isOpen = page || open;                                   // en pestaña siempre abierto
+  const hallazgos = overview ? buildHallazgos(overview, ranking, kpi) : [];
 
   // Clickear una tarjeta filtra el ranking al bucket correspondiente y baja la
   // vista a la tabla → el dueño ve QUIÉNES son esos clientes (y entra a la ficha).
@@ -410,8 +488,18 @@ export default function SalesInsights({ isAdmin }) {
   };
 
   return (
-    <div style={{ marginTop: 24, background: '#fff', borderRadius: 12, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,.06)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+    <div style={{ marginTop: page ? 0 : 24, background: '#fff', borderRadius: 12, padding: page ? '22px 24px' : 20, boxShadow: '0 1px 4px rgba(0,0,0,.06)' }}>
+      <div style={{ display: 'flex', alignItems: page ? 'flex-start' : 'center', gap: 10, flexWrap: 'wrap' }}>
+        {page ? (
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontFamily: 'Playfair Display,serif', fontSize: 22, color: '#1a1a18' }}>Inteligencia de negocio</div>
+            <div style={{ fontSize: 12.5, color: '#9a9a98', marginTop: 3 }}>
+              {status
+                ? `${status.clientes} clientes · ${status.lines.toLocaleString('es-UY')} líneas de venta · tocá una tarjeta o fila para ver el detalle`
+                : 'Todavía no hay datos de ventas cargados'}
+            </div>
+          </div>
+        ) : (
         <button onClick={() => setOpen((o) => !o)}
           style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', flex: 1 }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={G} strokeWidth="2" strokeLinecap="round"><path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" /></svg>
@@ -423,6 +511,7 @@ export default function SalesInsights({ isAdmin }) {
           </span>
           <span style={{ fontSize: 11, color: '#9ca3af' }}>{open ? '▲' : '▼'}</span>
         </button>
+        )}
         {isAdmin && (
           <>
             <input ref={fileRef} type="file" accept=".xls,.xlsx,.htm,.html" onChange={onFile} style={{ display: 'none' }} />
@@ -437,7 +526,7 @@ export default function SalesInsights({ isAdmin }) {
       {prog && <div style={{ marginTop: 12, fontSize: 12, color: G }}>{prog}</div>}
       {err && <div style={{ marginTop: 12, fontSize: 12, color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{err}</div>}
 
-      {open && !status && !busy && (
+      {isOpen && !status && !busy && (
         <div style={{ marginTop: 16, textAlign: 'center', padding: '28px 20px', color: '#6b7280', fontSize: 13 }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Todavía no hay datos de ventas</div>
           Se arma solo con los <b>pedidos del portal</b>: a medida que tus clientes compran, vas viendo
@@ -449,7 +538,7 @@ export default function SalesInsights({ isAdmin }) {
         </div>
       )}
 
-      {open && status && (
+      {isOpen && status && (
         <div style={{ marginTop: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           {status.canales?.portal > 0 && (
             <div style={{ display: 'flex', gap: 4 }}>
@@ -478,14 +567,41 @@ export default function SalesInsights({ isAdmin }) {
         </div>
       )}
 
-      {open && status && !overview && !overviewLoading && (
+      {isOpen && status && !overview && !overviewLoading && (
         <div style={{ marginTop: 16, textAlign: 'center', color: '#9a9a98', fontSize: 13, padding: 20 }}>
           Sin datos de ventas para este filtro.
         </div>
       )}
 
-      {open && status && overview && (
+      {isOpen && status && overview && (
         <div style={{ marginTop: 14 }}>
+          {/* Para esta semana — hallazgos con acción (derivados del overview, sin LLM) */}
+          {hallazgos.length > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#374151', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={G} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+                Para esta semana
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 10 }}>
+                {hallazgos.slice(0, 4).map((h) => {
+                  const c = TONE[h.tone];
+                  return (
+                    <div key={h.key} style={{ border: `1px solid ${c.bd}`, background: c.bg, borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: c.fg }}>{h.titulo}</div>
+                      <div style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.45, flex: 1 }}>{h.sub}</div>
+                      {h.filtro && (
+                        <button onClick={() => verKpi(h.filtro)}
+                          style={{ alignSelf: 'flex-start', marginTop: 2, background: '#fff', border: `1px solid ${c.bd}`, color: c.fg, fontSize: 11, fontWeight: 700, padding: '5px 11px', borderRadius: 8, cursor: 'pointer' }}>
+                          {h.cta} ›
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* KPIs */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, marginBottom: 18 }}>
             {card('activos', 'Clientes activos (12m)', activosCount, '#374151', `${overview.totalClientes} en total`)}

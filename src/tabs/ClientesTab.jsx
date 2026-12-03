@@ -7,7 +7,6 @@ import { useConfirm } from '../components/ConfirmDialog.jsx';
 import { useNavigate } from 'react-router-dom';
 import ClienteImporter from '../components/ClienteImporter.jsx';
 import ClientInsights from '../components/ClientInsights.jsx';
-import SalesInsights from '../components/SalesInsights.jsx';
 const HORAS_DIA = Array.from({length:48},(_, i)=>String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00'));
 
 // ── Panel de teléfonos adicionales ───────────────────────────────────────
@@ -1068,8 +1067,6 @@ function ClientesTab(){
         </select>
         <button onClick={()=>{setSeleccionados([]);setAccionMasiva({lista:'',vendedor:'',condPago:'',zona:'',tipo:''}); }} style={{padding:'6px 12px',background:'#444',color:'#ccc',border:'none',borderRadius:6,cursor:'pointer',fontSize:12}}>Cancelar</button>
       </div>}
-      {/* ── Inteligencia de clientes (ranking ABC + ventas) — arriba de la grilla ── */}
-      <div style={{marginBottom:20}}><SalesInsights isAdmin={isAdmin} /></div>
       {filtered.length===0?(
         <div style={{textAlign:'center',padding:'60px 20px',color:'#888'}}>
           <div style={{fontSize:40,marginBottom:12}}>👥</div>
