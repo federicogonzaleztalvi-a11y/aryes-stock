@@ -169,10 +169,31 @@ function cortePorDefecto(maxIso) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0));
 }
 
-// Ranking ABC sobre las ventas de los últimos 12 meses (clave = razón social).
-function rankingABC(rows, corte) {
-  const a12 = addMonths(corte, -12);
-  const v = new Map();              // rs -> ventas 12m
+// Resuelve la ventana de análisis a partir del rango elegido y el corte (fin del
+// período). Devuelve la ventana actual (desde, hasta] y la PREVIA equivalente
+// (desdePrev, hastaPrev] para comparar momentum, más cuántas barras mensuales
+// mostrar. '12m' = comportamiento histórico (12m vs 12m anteriores).
+function resolveVentana(rango, corte) {
+  const yr = corte.getUTCFullYear();
+  if (rango === 'ytd') {
+    return {
+      desde: new Date(Date.UTC(yr - 1, 11, 31)), hasta: corte,     // 1 ene → corte
+      desdePrev: new Date(Date.UTC(yr - 2, 11, 31)), hastaPrev: addMonths(corte, -12),
+      nMeses: corte.getUTCMonth() + 1, label: 'lo que va del año',
+    };
+  }
+  const N = rango === '3m' ? 3 : rango === '6m' ? 6 : 12;
+  return {
+    desde: addMonths(corte, -N), hasta: corte,
+    desdePrev: addMonths(corte, -2 * N), hastaPrev: addMonths(corte, -N),
+    nMeses: N, label: 'últimos ' + N + ' meses',
+  };
+}
+
+// Ranking ABC sobre las ventas de la ventana (desde, hasta] (clave = razón social).
+function rankingABC(rows, desde, corte) {
+  const a12 = desde;
+  const v = new Map();              // rs -> ventas de la ventana
   const nombre = new Map();         // rs -> nombre de fantasía (el más frecuente)
   const nombreCount = new Map();
   for (const r of rows) {
@@ -275,15 +296,17 @@ export default async function handler(req, res) {
       const rows = await loadRows(org, canal);
       if (!rows.length) return res.status(200).json({ empty: true });
 
+      const rango = ['3m', '6m', '12m', 'ytd'].includes(req.query.rango) ? req.query.rango : '12m';
       const maxIso = rows[rows.length - 1].fecha;
       const corte = req.query.corte ? new Date(req.query.corte + 'T00:00:00Z') : cortePorDefecto(maxIso);
-      const a12 = addMonths(corte, -12), a24 = addMonths(corte, -24);
+      const W = resolveVentana(rango, corte);
+      const a12 = W.desde, a24 = W.desdePrev;    // alias: ventana actual / previa
 
-      const rk = rankingABC(rows, corte);
-      const v12 = sumByClient(rows, a12, corte);
-      const v0  = sumByClient(rows, a24, a12);
+      const rk = rankingABC(rows, W.desde, corte);
+      const v12 = sumByClient(rows, W.desde, W.hasta);
+      const v0  = sumByClient(rows, W.desdePrev, W.hastaPrev);
 
-      // KPIs: crece / decrece / dejó de comprar / nuevos
+      // KPIs: crece / decrece / dejó de comprar / nuevos (ventana vs ventana previa)
       let crecen = 0, decrecen = 0, perdidos = 0, nuevos = 0;
       for (const { rs } of rk) {
         const a = v12.get(rs) || 0, b = v0.get(rs) || 0;
@@ -293,9 +316,9 @@ export default async function handler(req, res) {
         else if (b > 0 && a < b * 0.9) decrecen++;
       }
 
-      // Ventas mensuales: últimos 12 meses vs mismos meses del año anterior
+      // Ventas mensuales: los meses de la ventana vs los mismos meses del año anterior
       const meses = [];
-      for (let i = 11; i >= 0; i--) {
+      for (let i = W.nMeses - 1; i >= 0; i--) {
         const m = addMonths(corte, -i);
         meses.push(`${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, '0')}`);
       }
@@ -311,13 +334,13 @@ export default async function handler(req, res) {
         if (prevMap.has(mk)) mesPrev[prevMap.get(mk)] += Number(r.importe || 0);
       }
 
-      // Ventas por familia (12m vs 12m anteriores)
+      // Ventas por familia (ventana actual vs ventana previa equivalente)
       const famC = new Map(), famP = new Map();
       for (const r of rows) {
         const f = new Date(r.fecha + 'T00:00:00Z');
         const fam = r.familia || '(sin familia)';
-        if (f > a12 && f <= corte) famC.set(fam, (famC.get(fam) || 0) + Number(r.importe || 0));
-        else if (f > a24 && f <= a12) famP.set(fam, (famP.get(fam) || 0) + Number(r.importe || 0));
+        if (f > W.desde && f <= W.hasta) famC.set(fam, (famC.get(fam) || 0) + Number(r.importe || 0));
+        else if (f > W.desdePrev && f <= W.hastaPrev) famP.set(fam, (famP.get(fam) || 0) + Number(r.importe || 0));
       }
       const familias = [...new Set([...famC.keys(), ...famP.keys()])]
         .map(fam => ({ familia: fam, actual: famC.get(fam) || 0, previo: famP.get(fam) || 0 }))
@@ -325,6 +348,7 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         corte: ymd(corte),
+        rango, ventana: W.label,
         totalClientes: rk.length,
         kpi: { crecen, decrecen, perdidos, nuevos,
                ventas12: [...v12.values()].reduce((s, x) => s + x, 0),
@@ -348,7 +372,7 @@ export default async function handler(req, res) {
       const corte = req.query.corte ? new Date(req.query.corte + 'T00:00:00Z') : cortePorDefecto(maxIso);
       const a12 = addMonths(corte, -12), a24 = addMonths(corte, -24);
 
-      const rk = rankingABC(rows, corte);
+      const rk = rankingABC(rows, addMonths(corte, -12), corte);
       const meInRk = rk.find(x => x.rs === rs);
 
       const g = rows.filter(r => r.razon_social === rs);

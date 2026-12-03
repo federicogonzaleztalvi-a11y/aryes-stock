@@ -45,7 +45,8 @@ const pct = (n) => (n >= 0 ? '+' : '') + Math.round(Number(n) || 0) + '%';
 // panel ya mostró (del propio admin), nunca instrucciones.
 function hechos(r) {
   const L = [];
-  L.push(`Ventas últimos 12 meses: ${money(r.ventas12)} (período anterior: ${money(r.ventas0)}` +
+  const win = r.ventana || 'últimos 12 meses';
+  L.push(`Ventas ${win}: ${money(r.ventas12)} (período anterior equivalente: ${money(r.ventas0)}` +
     (r.deltaPct != null ? `, variación ${pct(r.deltaPct)}).` : ').'));
   L.push(`Clientes activos: ${r.activos ?? '—'} de ${r.totalClientes ?? '—'} en la cartera.`);
   if (r.crecen != null)   L.push(`Creciendo (compran 10%+ que antes): ${r.crecen}.`);

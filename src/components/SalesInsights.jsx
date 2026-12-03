@@ -274,7 +274,7 @@ function buildHallazgos(overview, ranking, kpi) {
     out.push({
       key: 'perdidos', tone: 'alert',
       titulo: `${perdidos.length} cliente${plural(perdidos.length)} dejaron de comprar`,
-      sub: `Compraban ${fmtMoney(val)} al año y este período no compraron nada. Entrá a cada uno y mirá qué dejó de llevar.`,
+      sub: `Compraban ${fmtMoney(val)} en el período anterior y ahora no compraron nada. Entrá a cada uno y mirá qué dejó de llevar.`,
       cta: 'Ver quiénes son', filtro: 'perdidos',
     });
   }
@@ -286,7 +286,7 @@ function buildHallazgos(overview, ranking, kpi) {
     out.push({
       key: 'decrecen', tone: 'warn',
       titulo: `${decr.length} cliente${plural(decr.length)} importante${plural(decr.length)} cayendo`,
-      sub: `Clase A/B comprando menos — ${fmtMoney(val)} menos que el año anterior. Contactalos antes de perderlos.`,
+      sub: `Clase A/B comprando menos — ${fmtMoney(val)} menos que el período anterior. Contactalos antes de perderlos.`,
       cta: 'Ver clientes', filtro: 'decrecen',
     });
   }
@@ -343,6 +343,7 @@ function buildResumen(overview, ranking, kpi) {
   const top = ranking[0] || null;
   return {
     corte: overview.corte,
+    ventana: overview.ventana || 'últimos 12 meses',
     ventas12: Math.round(kpi.ventas12 || 0),
     ventas0: Math.round(kpi.ventas0 || 0),
     deltaPct: kpi.ventas0 > 0 ? Math.round((kpi.ventas12 - kpi.ventas0) / kpi.ventas0 * 100) : null,
@@ -367,6 +368,7 @@ export default function SalesInsights({ isAdmin, page }) {
   const [filtroKpi, setFiltroKpi] = useState('');       // '' | activos | crecen | decrecen | perdidos | nuevos
   const [canal, setCanal] = useState('');              // '' = todos · 'mercado' · 'portal'
   const [corte, setCorte] = useState('');              // '' = último mes completo
+  const [rango, setRango] = useState('12m');           // 12m · 6m · 3m · ytd
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [ficha, setFicha] = useState(null);           // detalle de cliente abierto
   const [fichaLoading, setFichaLoading] = useState(false);
@@ -395,12 +397,13 @@ export default function SalesInsights({ isAdmin, page }) {
     } catch { setStatus(null); }
   }, []);
 
-  const loadOverview = useCallback(async (canalArg = '', corteArg = '') => {
+  const loadOverview = useCallback(async (canalArg = '', corteArg = '', rangoArg = '12m') => {
     setOverviewLoading(true);
     try {
       const qs = new URLSearchParams({ action: 'overview' });
       if (canalArg) qs.set('canal', canalArg);
       if (corteArg) qs.set('corte', corteArg);
+      if (rangoArg && rangoArg !== '12m') qs.set('rango', rangoArg);
       const r = await fetch('/api/sales-analytics?' + qs.toString(), { headers: getAuthHeaders() });
       if (!r.ok) return;
       const d = await r.json();
@@ -409,7 +412,7 @@ export default function SalesInsights({ isAdmin, page }) {
   }, []);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
-  useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte); }, [status, open, page, canal, corte, loadOverview]);
+  useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte, rango); }, [status, open, page, canal, corte, rango, loadOverview]);
 
   // Resumen en texto (IA): cuando hay overview, lo redacta el server a partir de
   // los números que YA tenemos. Se cachea por snapshot de datos en localStorage →
@@ -515,6 +518,7 @@ export default function SalesInsights({ isAdmin, page }) {
   const maxMes = overview ? Math.max(1, ...overview.meses.map((m) => Math.max(overview.mesActual[m] || 0, overview.mesPrev[m] || 0))) : 1;
   const isOpen = page || open;                                   // en pestaña siempre abierto
   const hallazgos = overview ? buildHallazgos(overview, ranking, kpi) : [];
+  const winShort = ({ '12m': '12m', '6m': '6m', '3m': '3m', ytd: 'año' })[overview?.rango] || '12m';
 
   // Clickear una tarjeta filtra el ranking al bucket correspondiente y baja la
   // vista a la tabla → el dueño ve QUIÉNES son esos clientes (y entra a la ficha).
@@ -598,6 +602,14 @@ export default function SalesInsights({ isAdmin, page }) {
 
       {isOpen && status && (
         <div style={{ marginTop: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {[['12m', '12 meses'], ['6m', '6 meses'], ['3m', '3 meses'], ['ytd', 'Este año']].map(([v, lbl]) => (
+              <button key={v} onClick={() => { setRango(v); setFiltroKpi(''); setShowAll(false); }}
+                style={{ fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 20, cursor: 'pointer', border: '1px solid ' + (rango === v ? G : '#e5e7eb'), background: rango === v ? G : '#fff', color: rango === v ? '#fff' : '#6b7280' }}>
+                {lbl}
+              </button>
+            ))}
+          </div>
           {status.canales?.portal > 0 && (
             <div style={{ display: 'flex', gap: 4 }}>
               {[['', 'Todos'], ['mercado', 'Mercado'], ['portal', 'Portal']].map(([v, lbl]) => (
@@ -676,9 +688,9 @@ export default function SalesInsights({ isAdmin, page }) {
 
           {/* KPIs */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, marginBottom: 18 }}>
-            {card('activos', 'Clientes activos (12m)', activosCount, '#374151', `${overview.totalClientes} en total`)}
-            {card('crecen', 'Creciendo', kpi.crecen, '#059669', '+10% vs año anterior')}
-            {card('decrecen', 'Decreciendo', kpi.decrecen, '#d97706', '−10% vs año anterior')}
+            {card('activos', `Clientes activos (${winShort})`, activosCount, '#374151', `${overview.totalClientes} en total`)}
+            {card('crecen', 'Creciendo', kpi.crecen, '#059669', 'vs período anterior')}
+            {card('decrecen', 'Decreciendo', kpi.decrecen, '#d97706', 'vs período anterior')}
             {card('perdidos', 'Dejaron de comprar', kpi.perdidos, '#dc2626', 'compraban y pararon')}
             {card('nuevos', 'Nuevos', kpi.nuevos, G, 'empezaron este período')}
           </div>
@@ -686,7 +698,7 @@ export default function SalesInsights({ isAdmin, page }) {
           {/* Ventas 12m vs 12m anteriores */}
           <div style={{ display: 'flex', gap: 16, alignItems: 'baseline', marginBottom: 18, flexWrap: 'wrap' }}>
             <div>
-              <div style={{ fontSize: 11, color: '#9a9a98', fontWeight: 600 }}>VENTAS ÚLTIMOS 12 MESES</div>
+              <div style={{ fontSize: 11, color: '#9a9a98', fontWeight: 600 }}>{('VENTAS ' + (overview.ventana || 'últimos 12 meses')).toUpperCase()}</div>
               <div style={{ fontSize: 26, fontWeight: 800, color: '#1a1a1a' }}>{fmtMoney(kpi.ventas12)}</div>
             </div>
             {(() => {
@@ -694,7 +706,7 @@ export default function SalesInsights({ isAdmin, page }) {
               const col = delta == null ? '#9a9a98' : delta >= 0 ? '#059669' : '#dc2626';
               return (
                 <div>
-                  <div style={{ fontSize: 11, color: '#9a9a98', fontWeight: 600 }}>12M ANTERIORES: {fmtMoney(kpi.ventas0)}</div>
+                  <div style={{ fontSize: 11, color: '#9a9a98', fontWeight: 600 }}>PERÍODO ANTERIOR: {fmtMoney(kpi.ventas0)}</div>
                   <div style={{ fontSize: 16, fontWeight: 700, color: col }}>
                     {delta == null ? '—' : (delta >= 0 ? '▲ +' : '▼ ') + delta.toFixed(1) + '%'}
                   </div>
@@ -750,8 +762,8 @@ export default function SalesInsights({ isAdmin, page }) {
                   <th style={{ padding: '8px 10px', fontWeight: 600, width: 36 }}>#</th>
                   <th style={{ padding: '8px 10px', fontWeight: 600 }}>Cliente</th>
                   <th style={{ padding: '8px 10px', fontWeight: 600, width: 44 }}>Clase</th>
-                  <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>Ventas 12m</th>
-                  <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>12m ant.</th>
+                  <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>Ventas {winShort}</th>
+                  <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>Previo</th>
                   <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right', width: 70 }}>Var.</th>
                 </tr>
               </thead>
@@ -793,7 +805,7 @@ export default function SalesInsights({ isAdmin, page }) {
           {/* Ventas por familia */}
           {overview.familias?.length > 0 && (
             <div style={{ marginTop: 20 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Ventas por familia <span style={{ fontWeight: 400, color: '#9a9a98' }}>(12m vs 12m anteriores)</span></div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Ventas por familia <span style={{ fontWeight: 400, color: '#9a9a98' }}>({overview.ventana || 'últimos 12 meses'} vs período anterior)</span></div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {overview.familias.slice(0, 12).map((f) => {
                   const delta = f.previo > 0 ? ((f.actual - f.previo) / f.previo) * 100 : null;
