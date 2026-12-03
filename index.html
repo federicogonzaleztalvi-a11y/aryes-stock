@@ -114,6 +114,20 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&family=DM+Serif+Display&family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700;800&display=swap">
     <style>
+      /* Safe-area robusto para la PWA instalada. En algunas instalaciones viejas
+         de iOS env(safe-area-inset-*) devuelve 0 (no tomaron viewport-fit=cover),
+         y el contenido quedaba TAPADO bajo el reloj / pisado por el "home
+         indicator". El CSS sí se recarga en cada apertura (a diferencia de los
+         meta tags, que iOS congela al instalar), así que acá garantizamos un piso
+         mínimo SÓLO cuando la app corre instalada (standalone). En una pestaña de
+         Safari normal el piso no aplica (ahí no hace falta). */
+      :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+      @media all and (display-mode: standalone) {
+        :root {
+          --safe-top: max(env(safe-area-inset-top, 0px), 50px);
+          --safe-bottom: max(env(safe-area-inset-bottom, 0px), 20px);
+        }
+      }
       /* Accesibilidad: respetar a quienes piden menos movimiento (WCAG 2.3.3) */
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after {

@@ -1246,11 +1246,10 @@ function VariantSheet({ item, carrito, onAdd, onRemove, onClose, isMobile }) {
         <div style={{ flex: 1, minHeight: 0, padding: '4px 16px 8px', overflowY: 'auto' }}>
           <VariantPicker item={item} options={options} carrito={carrito} onAdd={onAdd} onRemove={onRemove} label={item.variants?.label} maxH="none" />
         </div>
-        {/* Pie: total + Listo. En la PWA instalada de iOS el meta viewport no usa
-            viewport-fit=cover, así que env(safe-area-inset-bottom) da 0 y "Listo"
-            quedaba bajo el home indicator. Usamos un piso fijo (34px = safe area
-            real de iOS) con max() para garantizar que siempre quede por encima. */}
-        <div style={{ flexShrink: 0, padding: '12px 16px', paddingBottom: 'max(34px, calc(12px + env(safe-area-inset-bottom, 0px)))', borderTop: '1px solid #f0f0ec', display: 'flex', alignItems: 'center', gap: 12 }}>
+        {/* Pie: total + Listo. --safe-bottom ya trae un piso mínimo en standalone
+            (ver index.html); igual dejamos un max(34px, …) extra por si la barra
+            queda muy pegada al home indicator en algún equipo. */}
+        <div style={{ flexShrink: 0, padding: '12px 16px', paddingBottom: 'max(34px, calc(12px + var(--safe-bottom)))', borderTop: '1px solid #f0f0ec', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ flex: 1, fontSize: 13, color: '#6a6a68' }}>
             {totalSel > 0 ? <><strong style={{ color: '#1a1a18' }}>{totalSel}</strong> en el carrito</> : 'Elegí cantidades'}
           </div>
@@ -1925,7 +1924,7 @@ function ProductDetail({ item, carrito, onAdd, onRemove, onSetQty, brandCfg, isM
       {isMobile && showStickyBar && (item.precio > 0 ? !variantOpts : true) && (
         <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: Z.fab,
           background: '#fff', borderTop: '1px solid #ececE6',
-          padding: '10px 16px calc(10px + env(safe-area-inset-bottom))',
+          padding: '10px 16px calc(10px + var(--safe-bottom))',
           display: 'flex', alignItems: 'center', gap: 12,
           boxShadow: '0 -4px 16px rgba(0,0,0,.06)', fontFamily: SANS,
           animation: 'pzFade .18s ease both' }}>
@@ -3241,7 +3240,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
           {/* Footer fijo: "Confirmar pedido" siempre visible, sin scroll (Amazon). */}
           <div style={{ flexShrink: 0, borderTop: '1px solid #ececec', background: '#fff',
             borderRadius: '0 0 20px 20px',
-            padding: '12px 24px max(20px, calc(12px + env(safe-area-inset-bottom, 0px)))' }}>
+            padding: '12px 24px max(20px, calc(12px + var(--safe-bottom)))' }}>
             {err && (
               <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8,
                 padding: '9px 12px', marginBottom: 10, fontSize: 12, color: '#dc2626' }}>{err}</div>
@@ -5507,7 +5506,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       <style>{'@keyframes pzFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}.pz-fade{animation:pzFade .22s ease both}.pz-hscroll::-webkit-scrollbar{display:none}.pz-cattile{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}.pz-cattile img{transition:transform .4s ease}@media (hover:hover) and (pointer:fine){.pz-cattile:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(63,83,68,.14);border-color:#d8ccb2}.pz-cattile:hover img{transform:scale(1.04)}}.pz-press{transition:transform .14s cubic-bezier(.23,1,.32,1)}.pz-press:active{transform:scale(.97)}'}</style>
 
       {vendorMode && (
-        <div style={{ background: '#0f3d2e', color: '#fff', padding: 'max(14px, env(safe-area-inset-top, 0px)) 16px 10px',
+        <div style={{ background: '#0f3d2e', color: '#fff', padding: 'max(14px, var(--safe-top)) 16px 10px',
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14,
           fontFamily: SANS, flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: Z.header + 1 }}>
           <span style={{ fontSize: 12.5 }}>
@@ -5541,7 +5540,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
         </div>
       )}
       <header style={{ background: '#fff', borderBottom: '0.5px solid #e8e8e0',
-        paddingTop: vendorMode ? 0 : 'env(safe-area-inset-top, 0px)',
+        paddingTop: vendorMode ? 0 : 'var(--safe-top)',
         position: 'sticky', top: 0, zIndex: Z.header }} onClick={() => { setDdOpen(false); setMenuCat(null); setUdOpen(false); }}>
 
         <div style={{ maxWidth: 1300, margin: '0 auto', padding: isMobile ? '6px 12px' : '0 24px',
@@ -6358,7 +6357,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
 
       {reorderMsg && (
         <div role="status" style={{ position: 'fixed',
-          bottom: (isMobile && totalItems > 0 && !showCart) ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : 84,
+          bottom: (isMobile && totalItems > 0 && !showCart) ? 'calc(84px + var(--safe-bottom))' : 84,
           left: '50%', transform: 'translateX(-50%)',
           zIndex: Z.fab + 1, background: '#1a1a18', color: '#fff', padding: '11px 18px',
           borderRadius: 10, fontSize: 13, fontFamily: SANS, fontWeight: 500, maxWidth: 'calc(100% - 40px)',
@@ -6377,7 +6376,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
              "Total con IVA" del drawer (cartTotal usa el motor de precios
              compartido), nunca un promedio ni aproximación. En modo público no
              hay precios → se muestra solo "Ver pedido". */
-          <div style={{ position: 'fixed', bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
+          <div style={{ position: 'fixed', bottom: 'calc(16px + var(--safe-bottom))',
             left: 16, right: 16, zIndex: Z.fab, display: 'flex', justifyContent: 'center' }}>
             <button onClick={() => setShowCart(true)} aria-label={`Ver pedido, ${totalItems} ${totalItems !== 1 ? 'productos' : 'producto'}${!isPublic && cartTotal > 0 ? `, total ${fmt.currency(cartTotal)}` : ''}`} style={{
               width: '100%', maxWidth: 440, background: G, color: '#fff', border: 'none', borderRadius: 50,

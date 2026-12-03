@@ -126,7 +126,7 @@ export default function CopilotChat({ token, storageKey, title = 'Pazque AI', on
   return (
     <div className="cc" style={{ position: 'fixed', inset: 0, maxWidth: 520, margin: '0 auto', background: '#f4f4f1', fontFamily: SANS, color: '#1a1a18', display: 'flex', flexDirection: 'column' }}>
       <style>{CSS}</style>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 'max(16px, env(safe-area-inset-top)) 16px 12px', borderBottom: '0.5px solid #ececea' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 'max(16px, var(--safe-top)) 16px 12px', borderBottom: '0.5px solid #ececea' }}>
         {onBack && <button onClick={() => { if (TTS) { try { window.speechSynthesis.cancel(); } catch { /* */ } } onBack(); }} aria-label="Volver" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, lineHeight: 1 }}><Ic n="back" s={22} c={G} /></button>}
         <div style={{ fontWeight: 600, fontSize: 16, flex: 1 }}>{title}</div>
         {TTS && <button onClick={toggleSpeak} aria-label={speak ? 'Silenciar' : 'Leer en voz alta'} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>{speak ? <Ic n="vol" s={19} c={G} /> : <Ic n="voloff" s={19} c="#b4b4b2" />}</button>}
@@ -144,7 +144,7 @@ export default function CopilotChat({ token, storageKey, title = 'Pazque AI', on
           {[0, 1, 2].map(j => <span key={j} style={{ width: 7, height: 7, borderRadius: '50%', background: '#b4b4b2', animation: `ccb 1.2s ${j * 0.2}s infinite` }} />)}</div>}
         <div ref={endRef} />
       </div>
-      <div style={{ display: 'flex', gap: 9, padding: `10px 14px calc(14px + env(safe-area-inset-bottom) + ${bottomInset}px)`, borderTop: '0.5px solid #ececea', background: '#f4f4f1', alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: 9, padding: `10px 14px calc(14px + var(--safe-bottom) + ${bottomInset}px)`, borderTop: '0.5px solid #ececea', background: '#f4f4f1', alignItems: 'center' }}>
         <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder={listening ? 'Escuchando…' : 'Preguntá a Pazque AI…'}
           style={{ flex: 1, padding: '12px 15px', fontSize: 16, border: '0.5px solid #e2e2de', borderRadius: 22, outline: 'none', background: '#fff' }} />
         {SR && <button onClick={toggleVoice} aria-label={listening ? 'Detener dictado' : 'Dictar'} style={{ width: 44, height: 44, borderRadius: '50%', background: listening ? '#c0392b' : '#fff', border: '0.5px solid #e2e2de', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{listening ? <Ic n="stop" s={16} c="#fff" /> : <Ic n="mic" s={18} c={G} />}</button>}

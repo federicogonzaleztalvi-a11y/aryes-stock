@@ -404,7 +404,7 @@ function AsistentePage({ injectedSession, onExit } = {}) {
 
   const S = {
     page: { minHeight: '100dvh', background: '#f4f4f1', fontFamily: SANS, color: '#1a1a18', maxWidth: 520, margin: '0 auto', display: 'flex', flexDirection: 'column' },
-    head: { display: 'flex', alignItems: 'center', gap: 11, padding: 'max(16px, env(safe-area-inset-top)) 16px 12px' },
+    head: { display: 'flex', alignItems: 'center', gap: 11, padding: 'max(16px, var(--safe-top)) 16px 12px' },
     av: { width: 40, height: 40, borderRadius: '50%', background: G, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 17, flexShrink: 0 },
     card: { background: '#fff', borderRadius: 16, margin: '0 16px 14px', padding: '14px 16px', border: '0.5px solid #ececea' },
   };
@@ -428,7 +428,7 @@ function AsistentePage({ injectedSession, onExit } = {}) {
   };
   const activeNav = view === 'home' ? 'inicio' : view === 'chat' ? 'ai' : view === 'pedido' ? 'pedidos' : (view === 'data' ? dataView : '');
   const BottomNav = () => (
-    <div style={{ display: 'flex', borderTop: '0.5px solid #ececea', background: '#fff', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div style={{ display: 'flex', borderTop: '0.5px solid #ececea', background: '#fff', paddingBottom: 'var(--safe-bottom)' }}>
       {navItems().map(it => { const act = it.key === activeNav; return (
         <button key={it.key} onClick={it.on} aria-label={it.label} style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', padding: '9px 0 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, fontFamily: SANS }}>
           <Ic n={it.icon} s={21} c={act ? G : '#b4b4b2'} />
@@ -461,7 +461,7 @@ function AsistentePage({ injectedSession, onExit } = {}) {
               {[0, 1, 2].map(j => <span key={j} style={{ width: 7, height: 7, borderRadius: '50%', background: '#b4b4b2', animation: `pzb 1.2s ${j * 0.2}s infinite` }} />)}</div>}
             <div ref={endRef} />
           </div>
-          <div style={{ display: 'flex', gap: 9, padding: '10px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '0.5px solid #ececea', background: '#f4f4f1', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 9, padding: '10px 14px calc(14px + var(--safe-bottom))', borderTop: '0.5px solid #ececea', background: '#f4f4f1', alignItems: 'center' }}>
             <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder={listening ? 'Escuchando…' : 'Preguntá a Pazque AI…'}
               style={{ flex: 1, padding: '12px 15px', fontSize: 16, border: '0.5px solid #e2e2de', borderRadius: 22, outline: 'none', background: '#fff' }} />
             {SR && <button onClick={toggleVoice} aria-label={listening ? 'Detener dictado' : 'Dictar'} style={{ width: 44, height: 44, borderRadius: '50%', background: listening ? '#c0392b' : '#fff', border: '0.5px solid #e2e2de', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{listening ? <Ic n="stop" s={16} c="#fff" /> : <Ic n="mic" s={18} c={G} />}</button>}
