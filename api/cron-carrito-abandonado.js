@@ -3,10 +3,12 @@
 // Corre cada hora (ver vercel.json). Busca clientes del portal B2B que dejaron
 // productos en el carrito pero NO confirmaron el pedido, y les manda un email.
 //
-// Dos etapas, sin spamear (ver supabase-carrito-abandonado.sql):
-//   reminder_stage 0 → carrito nuevo / recién editado (lo resetea /api/cart)
-//   reminder_stage 1 → ya mandamos el 1er aviso (carrito con ≥4h sin tocar)
-//   reminder_stage 2 → ya mandamos el 2do aviso (carrito con ≥24h sin tocar) — fin
+// UN SOLO aviso por carrito, sin spamear (ver supabase-carrito-abandonado.sql):
+//   reminder_stage 0 / reminded_at null → carrito elegible (sesión nueva)
+//   reminder_stage 2 / reminded_at set  → ya avisado, no se vuelve a mandar
+// cart.js reinicia el ciclo (stage 0, reminded_at null) SÓLO cuando el carrito se
+// vacía o arranca una sesión nueva (de vacío a con items); editar un carrito que
+// ya tenía items NO lo re-arma → el cliente no recibe un aviso por día.
 //
 // Genérico por-org: solo actúa sobre orgs que tienen el toggle
 // brandcfg.abandonedCartEmails === true (Configuración → Portal B2B).
@@ -27,10 +29,6 @@ const HJSON = { ...H, 'Content-Type': 'application/json', Prefer: 'return=minima
 
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
-// Mínimo entre dos avisos al mismo carrito, pase lo que pase. Red de seguridad
-// anti-spam: aunque el cliente re-edite el carrito y reinicie el ciclo, nunca le
-// llega un aviso nuevo si ya le mandamos uno hace menos de 20h (→ nunca 2 en un día).
-const REMIND_COOLDOWN = 20 * 60 * 60 * 1000;
 
 export default async function handler(req, res) {
   // Auth: Vercel manda Authorization: Bearer {CRON_SECRET}
@@ -91,25 +89,15 @@ export default async function handler(req, res) {
     if (lineCount === 0) { skipped++; continue; }
 
     const age = now - new Date(cart.updated_at).getTime();
-    // Tiempo desde el ÚLTIMO aviso que le mandamos. El aviso 2 debe salir 24h
-    // DESPUÉS del aviso 1, no 24h después de que editó el carrito. Sin esto, un
-    // carrito viejo (ej. 4 días) cumplía las dos ventanas a la vez y el cron
-    // mandaba aviso 1 y aviso 2 en corridas consecutivas (1h de diferencia).
-    const sinceRemind = cart.reminded_at
-      ? now - new Date(cart.reminded_at).getTime()
-      : Infinity;
 
-    // UN SOLO aviso por carrito, pase lo que pase (decisión de Federico):
-    //   stage 0 + ≥4h sin tocar el carrito + ≥20h del último aviso → mandar el aviso
-    //   resto                                                       → no toca
-    // Ya no hay 2da etapa: ni email ni WhatsApp reciben un segundo aviso. El cooldown
-    // evita que un carrito re-editado (que vuelve a stage 0) reciba otro aviso el mismo
-    // día. reminded_at sobrevive al reinicio del ciclo (cart.js sólo resetea
-    // reminder_stage), así que acá tenemos la fecha del último mensaje real. Carrito
-    // nuevo → reminded_at null → sinceRemind=∞ → pasa.
-    let targetStage = 0;
-    if (cart.reminder_stage === 0 && age >= FOUR_HOURS && sinceRemind >= REMIND_COOLDOWN) targetStage = 1;
-    if (targetStage === 0) { skipped++; continue; }
+    // UN SOLO aviso por carrito, de verdad (decisión de Federico): si ya le
+    // mandamos uno (reminded_at seteado) NO se vuelve a mandar, aunque el cliente
+    // re-edite el carrito. El ciclo sólo se rearma cuando el carrito se vacía o
+    // arranca una sesión nueva (de vacío a con items): ahí cart.js pone
+    // reminded_at=null. Así un cliente que sigue tocando el carrito sin comprar
+    // no recibe un aviso por día. Carrito nuevo → reminded_at null → pasa.
+    if (cart.reminded_at) { skipped++; continue; }    // ya avisado → no se repite
+    if (age < FOUR_HOURS)  { skipped++; continue; }   // todavía "caliente"
 
     // Safety: si el cliente YA confirmó un pedido después de tocar el carrito,
     // no le recordamos (el carrito quedó "sucio" pero el pedido salió). El cliente
@@ -174,7 +162,10 @@ export default async function handler(req, res) {
       {
         method: 'PATCH',
         headers: HJSON,
-        body: JSON.stringify({ reminder_stage: targetStage, reminded_at: new Date().toISOString() }),
+        // stage 2 = avisado y cerrado: la query (reminder_stage=lt.2) ya no lo
+        // vuelve a traer. reminded_at marca la fecha; cart.js lo reinicia a null
+        // (stage 0) sólo si el carrito se vacía o arranca una sesión nueva.
+        body: JSON.stringify({ reminder_stage: 2, reminded_at: new Date().toISOString() }),
       }
     );
     if (!patchRes.ok) {
@@ -200,7 +191,7 @@ export default async function handler(req, res) {
           lineCount,
           portalUrl,
           logoUrl: org.logoUrl,
-          stage: targetStage,
+          stage: 1,                 // único aviso (copy del 1er recordatorio)
         });
         await sendEmail({ to: email, ...tpl });
       }

@@ -142,11 +142,23 @@ async function handler(req, res) {
     client_id: clienteId,
     items,
     updated_at: new Date().toISOString(),
-    // El cliente cambió el carrito de verdad → reinicia el ciclo de recordatorios
-    // de carrito abandonado. Sin esto, un carrito ya "avisado" que el cliente
-    // vuelve a editar nunca recibiría un recordatorio nuevo.
-    reminder_stage: 0,
   };
+
+  // Recordatorio UNA SOLA VEZ por carrito (decisión de Federico): el aviso se
+  // arma sólo cuando arranca una sesión nueva (carrito que pasa de VACÍO a con
+  // items) o cuando se vacía. Editar un carrito que ya tenía items NO lo re-arma,
+  // así un cliente que sigue tocando el carrito sin comprar no recibe un aviso
+  // por día. El ciclo se reinicia (reminded_at=null) sólo en esos dos casos; en
+  // una edición común no tocamos reminder_stage ni reminded_at (el cron, con
+  // reminded_at ya seteado, no vuelve a mandar). Si no pudimos leer el carrito
+  // previo (prevItems null) NO reiniciamos: lado seguro anti-spam.
+  const prevCount = prevItems ? Object.keys(prevItems).length : 0;
+  const nowCount  = Object.keys(items).length;
+  const prevKnown = prevItems !== null;
+  if (nowCount === 0 || (prevKnown && prevCount === 0 && nowCount > 0)) {
+    row.reminder_stage = 0;
+    row.reminded_at = null;
+  }
 
   // Upsert por (org_id, client_id) — resolution=merge-duplicates pisa la fila.
   const up = await fetch(
