@@ -2,7 +2,11 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover: habilita env(safe-area-inset-*) en iPhone con notch /
+         Dynamic Island / barra de gestos. Sin esto esos insets valen 0 y la app
+         instalada quedaba pegada al reloj arriba y con la barra inferior pisada por
+         el "home indicator". Todo el código ya usa safe-area; esto los activa. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Pazque</title>
     <!-- Microsoft Clarity — heatmaps + grabaciones de sesión (gratis). Proyecto PAZQUE.
          Carga asíncrona (no bloquea el portal). El enmascarado de datos sensibles
