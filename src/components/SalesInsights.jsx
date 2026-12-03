@@ -331,6 +331,30 @@ function buildHallazgos(overview, ranking, kpi) {
   return out;
 }
 
+// Números que se le mandan a la IA para que redacte el resumen (todo del overview
+// que ya está en pantalla). Se usa también como clave de caché: mismo snapshot =
+// no se re-llama a la IA.
+function buildResumen(overview, ranking, kpi) {
+  const perdidos = ranking.filter(KPI_DEF.perdidos.pred);
+  const fam = (overview.familias || [])
+    .filter((f) => f.previo > 0 && f.actual < f.previo * 0.9)
+    .map((f) => ({ familia: f.familia || '(sin familia)', pct: (f.actual / f.previo - 1) * 100, caida: f.previo - f.actual }))
+    .sort((a, b) => b.caida - a.caida)[0] || null;
+  const top = ranking[0] || null;
+  return {
+    corte: overview.corte,
+    ventas12: Math.round(kpi.ventas12 || 0),
+    ventas0: Math.round(kpi.ventas0 || 0),
+    deltaPct: kpi.ventas0 > 0 ? Math.round((kpi.ventas12 - kpi.ventas0) / kpi.ventas0 * 100) : null,
+    totalClientes: overview.totalClientes,
+    activos: ranking.filter((x) => x.ventas12 > 0).length,
+    crecen: kpi.crecen, decrecen: kpi.decrecen, perdidos: kpi.perdidos, nuevos: kpi.nuevos,
+    perdidosVal: Math.round(perdidos.reduce((s, x) => s + (x.ventas0 || 0), 0)),
+    topFamiliaCaida: fam ? { familia: fam.familia, pct: Math.round(fam.pct), caida: Math.round(fam.caida) } : null,
+    topCliente: top ? { nombre: top.nombre || top.rs, ventas12: Math.round(top.ventas12 || 0) } : null,
+  };
+}
+
 export default function SalesInsights({ isAdmin, page }) {
   const [status, setStatus] = useState(undefined);   // undefined=cargando, null=sin datos, obj=con datos
   const [overview, setOverview] = useState(null);
@@ -346,6 +370,8 @@ export default function SalesInsights({ isAdmin, page }) {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [ficha, setFicha] = useState(null);           // detalle de cliente abierto
   const [fichaLoading, setFichaLoading] = useState(false);
+  const [reading, setReading] = useState('');          // resumen en texto (IA)
+  const [readingLoading, setReadingLoading] = useState(false);
   const fileRef = useRef(null);
   const rankingRef = useRef(null);
 
@@ -384,6 +410,38 @@ export default function SalesInsights({ isAdmin, page }) {
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
   useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte); }, [status, open, page, canal, corte, loadOverview]);
+
+  // Resumen en texto (IA): cuando hay overview, lo redacta el server a partir de
+  // los números que YA tenemos. Se cachea por snapshot de datos en localStorage →
+  // mismo período/cifras no re-llama a la IA (costo acotado). Degradación suave:
+  // si falla o no hay key, no se muestra el bloque.
+  useEffect(() => {
+    if (!overview || !(open || page)) { setReading(''); return; }
+    const kpiL = overview.kpi, rankL = overview.ranking || [];
+    const resumen = buildResumen(overview, rankL, kpiL);
+    const key = 'pazque-reading-v1-' + JSON.stringify(resumen);
+    let cached = null;
+    try { cached = localStorage.getItem(key); } catch { /* private mode */ }
+    if (cached) { setReading(cached); setReadingLoading(false); return; }
+    let cancelled = false;
+    setReading(''); setReadingLoading(true);
+    (async () => {
+      try {
+        const r = await fetch('/api/sales-reading', {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ resumen }),
+        });
+        const d = r.ok ? await r.json() : null;
+        if (cancelled) return;
+        const texto = d?.texto || '';
+        setReading(texto);
+        if (texto) { try { localStorage.setItem(key, texto); } catch { /* noop */ } }
+      } catch { if (!cancelled) setReading(''); }
+      finally { if (!cancelled) setReadingLoading(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [overview, open, page]);
 
   async function onFile(e) {
     const file = e.target.files?.[0];
@@ -575,6 +633,20 @@ export default function SalesInsights({ isAdmin, page }) {
 
       {isOpen && status && overview && (
         <div style={{ marginTop: 14 }}>
+          {/* Resumen del período en lenguaje natural (IA, cacheado por snapshot) */}
+          {(reading || readingLoading) && (
+            <div style={{ marginBottom: 18, background: '#f8faf5', border: '1px solid #e3edd8', borderRadius: 10, padding: '14px 16px' }}>
+              <div style={{ fontSize: 10.5, fontWeight: 700, color: G, letterSpacing: '.4px', marginBottom: 7, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={G} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0-6 6c0 2 1 3 2 4.5.5.8.5 1.5.5 2.5h7c0-1 0-1.7.5-2.5C17 12 18 11 18 9a6 6 0 0 0-6-6Z" /><path d="M9 21h6" /></svg>
+                RESUMEN DEL PERÍODO
+              </div>
+              {readingLoading && !reading
+                ? <div style={{ fontSize: 13, color: '#9a9a98' }}>Leyendo los números…</div>
+                : <div style={{ fontSize: 13.5, color: '#374151', lineHeight: 1.55 }}>{reading}</div>}
+              {reading && <div style={{ fontSize: 10.5, color: '#b7c3ad', marginTop: 8 }}>Generado por Pazque AI a partir de tus datos</div>}
+            </div>
+          )}
+
           {/* Para esta semana — hallazgos con acción (derivados del overview, sin LLM) */}
           {hallazgos.length > 0 && (
             <div style={{ marginBottom: 20 }}>
