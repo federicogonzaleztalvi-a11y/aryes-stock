@@ -5507,7 +5507,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       <style>{'@keyframes pzFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}.pz-fade{animation:pzFade .22s ease both}.pz-hscroll::-webkit-scrollbar{display:none}.pz-cattile{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}.pz-cattile img{transition:transform .4s ease}@media (hover:hover) and (pointer:fine){.pz-cattile:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(63,83,68,.14);border-color:#d8ccb2}.pz-cattile:hover img{transform:scale(1.04)}}.pz-press{transition:transform .14s cubic-bezier(.23,1,.32,1)}.pz-press:active{transform:scale(.97)}'}</style>
 
       {vendorMode && (
-        <div style={{ background: '#0f3d2e', color: '#fff', padding: 'max(8px, env(safe-area-inset-top, 0px)) 16px 8px',
+        <div style={{ background: '#0f3d2e', color: '#fff', padding: 'max(14px, env(safe-area-inset-top, 0px)) 16px 10px',
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14,
           fontFamily: SANS, flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: Z.header + 1 }}>
           <span style={{ fontSize: 12.5 }}>

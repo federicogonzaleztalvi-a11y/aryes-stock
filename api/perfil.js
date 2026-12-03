@@ -72,7 +72,13 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const patch = {};
     for (const k of CAMPOS) {
-      if (k in body) patch[k] = clean(body[k], k === 'notas_entrega' ? 500 : 300);
+      if (!(k in body)) continue;
+      const v = clean(body[k], k === 'notas_entrega' ? 500 : 300);
+      // NUNCA escribimos null: hay columnas NOT NULL (email_cobranza,
+      // telefono_cobranza) y pisar un dato con null daba 23502 y rompía TODO el
+      // guardado. Sólo persistimos lo que el cliente efectivamente completó; un
+      // campo vacío se deja como está (no se borra lo que ya había).
+      if (v !== null) patch[k] = v;
     }
     if (Object.keys(patch).length === 0) return res.status(400).json({ error: 'Nada para guardar' });
     try {
