@@ -217,11 +217,27 @@ function median(arr) {
   return a[Math.floor(a.length / 2)];
 }
 function parseInforme(arrayBuffer) {
-  // El HTML de Mercado viene en Windows-1252; decodificamos a texto para no
-  // romper los acentos de las razones sociales (claves del ranking).
-  const str = new TextDecoder('windows-1252').decode(arrayBuffer);
-  const wb = XLSX.read(str, { type: 'string', cellDates: true });
+  // El informe de ventas llega en dos formas según cómo lo exporte el ERP:
+  //  • HTML de Mercado (Windows-1252): se decodifica a texto para no romper los
+  //    acentos de las razones sociales (claves del ranking).
+  //  • Excel real .xlsx (ZIP, magic "PK") o .xls viejo (OLE/CFB, magic "ÐÏ"):
+  //    es binario y hay que leerlo como array; si se decodificaba como texto,
+  //    SheetJS intentaba descomprimir el ZIP corrupto y tiraba "Bad compressed
+  //    size" (error críptico que veía el usuario al subir un .xlsx).
+  const bytes = new Uint8Array(arrayBuffer);
+  const esBinario =
+    (bytes[0] === 0x50 && bytes[1] === 0x4b) ||   // PK → .xlsx
+    (bytes[0] === 0xd0 && bytes[1] === 0xcf);     // ÐÏ → .xls
+  let wb;
+  try {
+    wb = esBinario
+      ? XLSX.read(arrayBuffer, { type: 'array', cellDates: true })
+      : XLSX.read(new TextDecoder('windows-1252').decode(arrayBuffer), { type: 'string', cellDates: true });
+  } catch {
+    throw new Error('No pudimos leer el archivo. Subí el informe de ventas del ERP (Excel .xls o .xlsx, o el export HTML de Mercado).');
+  }
   const ws = wb.Sheets[wb.SheetNames[0]];
+  if (!ws) throw new Error('El archivo no tiene ninguna hoja de datos.');
   const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
   let hdr = aoa.findIndex((r, i) => i < 15 && typeof r[0] === 'string' && r[0].trim().toLowerCase().startsWith('fecha'));
