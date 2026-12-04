@@ -244,14 +244,19 @@ function parseInforme(arrayBuffer) {
   if (hdr < 0) hdr = 3;
   const body = aoa.slice(hdr + 1);
 
-  // Corrección x1.000.000: si la mediana de códigos/cantidades está inflada.
-  const cants = [], cods = [];
+  // Corrección x1.000.000: algunos exports traían los importes en "micro-unidades"
+  // (enteros escalados x1e6). Se detecta SOLO por la columna de plata (importe r[5]):
+  // una línea real ronda miles de $ (mediana ~2k, máx <1M); si la mediana supera
+  // 100 millones, el archivo está escalado y hay que dividir.
+  // OJO: NO mirar el código de producto (r[7]) ni la cantidad — los códigos son
+  // números grandes por naturaleza (p.ej. 4.5M) y no dicen nada del monto; mirarlos
+  // prendía el fix por error y aplastaba las ventas reales a $0 en el ranking.
+  const imps = [];
   for (const r of body) {
-    const c = parseNum(r[4]), cd = parseNum(r[7]);
-    if (Number.isFinite(c)) cants.push(Math.abs(c));
-    if (Number.isFinite(cd)) cods.push(Math.abs(cd));
+    const i = parseNum(r[5]);
+    if (Number.isFinite(i)) imps.push(Math.abs(i));
   }
-  const fix = median(cods) > 1e6 || median(cants) > 1e4;
+  const fix = median(imps) > 1e8;
 
   const rows = [];
   for (const r of body) {
