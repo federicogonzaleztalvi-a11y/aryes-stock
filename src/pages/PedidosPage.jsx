@@ -2465,7 +2465,7 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut
   );
 }
 
-function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos, onAdd, onAddSugerido, onRemove, onRemoveLine, onGuardarLista, brandCfg, brandNombre, coBuy, recommended }) {
+function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, onVerPedidos, onAdd, onAddSugerido, onRemove, onRemoveLine, onGuardarLista, brandCfg, brandNombre, coBuy, recommended }) {
   const [notas,   setNotas]   = useState('');
   // "Guardar como lista": el cliente nombra el carrito armado para repetirlo luego.
   const [guardarOpen, setGuardarOpen] = useState(false);
@@ -2473,6 +2473,12 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
   const [listaOk,     setListaOk]     = useState('');
   const [loading, setLoading] = useState(false);
   const [done,    setDone]    = useState(false);
+  // Snapshot de la orden al confirmar: congela las líneas/totales que muestra la
+  // pantalla de "Pedido confirmado". Así podemos VACIAR el carrito apenas el pedido
+  // entra (no al descartar la pantalla), sin que la confirmación se quede sin datos.
+  // Antes el carrito se limpiaba recién al cerrar esa pantalla → si el cliente cerraba
+  // la PWA ahí, volvía con el carrito lleno de lo que ya había pedido.
+  const [doneSnap, setDoneSnap] = useState(null);
   const [err,     setErr]     = useState('');
   // Datos de facturación/entrega del cliente (self-service). null = cargando.
   const [perfil, setPerfil] = useState(null);
@@ -2815,6 +2821,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
         const d = await r.json().catch(() => ({}));
         setLastOrderId(d.orderId || null);
         track('pedido_confirmado', { items: lineas.length, total });
+        // Congelamos lo que muestra la confirmación ANTES de vaciar el carrito, y lo
+        // vaciamos ya (no al descartar la pantalla) para que no quede un carrito
+        // fantasma si el cliente cierra la app en la confirmación.
+        setDoneSnap({ lineasConCalc, subtotalNeto, total });
+        if (onCartClear) onCartClear();
         setShowPreview(false);
         setDone(true);
       }
@@ -3407,7 +3418,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
           <div style={{ fontSize: 11, fontWeight: 600, color: '#6a6a68', letterSpacing: .5, marginBottom: 10 }}>
             DETALLE DEL PEDIDO
           </div>
-          {lineasConCalc.map(({ key, item, qty, descEfectivoPct, precioConDto, precioRef, netoLinea, ivaRate }) => (
+          {(doneSnap?.lineasConCalc || lineasConCalc).map(({ key, item, qty, descEfectivoPct, precioConDto, precioRef, netoLinea, ivaRate }) => (
             <div key={key} style={{ display: 'flex', justifyContent: 'space-between',
               padding: '8px 0', borderBottom: '1px solid #f5f5f0', alignItems: 'flex-start' }}>
               <div style={{ flex: 1, paddingRight: 12 }}>
@@ -3428,7 +3439,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
 
         {/* Totales */}
         <div style={{ padding: '0 24px 16px' }}>
-          <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} boxed totalSize={20} />
+          <TotalesResumen lineasConCalc={doneSnap?.lineasConCalc || lineasConCalc} subtotalNeto={doneSnap ? doneSnap.subtotalNeto : subtotalNeto} total={doneSnap ? doneSnap.total : total} boxed totalSize={20} />
         </div>
 
         {/* Nota */}
@@ -6526,7 +6537,8 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
           onClose={() => setShowCart(false)}
           onGuardarLista={guardarLista}
           onVerPedidos={() => { setCarrito({}); setShowCart(false); setDetalle(null); setVista('historial'); }}
-          onConfirm={() => { setCarrito({}); setShowCart(false); }} />
+          onConfirm={() => { setCarrito({}); setShowCart(false); }}
+          onCartClear={() => setCarrito({})} />
       )}
     </div>
   );
