@@ -2550,7 +2550,7 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut
   );
 }
 
-function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, onVerPedidos, onAdd, onAddSugerido, onRemove, onRemoveLine, onGuardarLista, brandCfg, brandNombre, coBuy, recommended }) {
+function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, onVerPedidos, onAdd, onAddSugerido, onRemove, onRemoveLine, onGuardarLista, brandCfg, brandNombre, coBuy, recommended, social }) {
   const [notas,   setNotas]   = useState('');
   // "Guardar como lista": el cliente nombra el carrito armado para repetirlo luego.
   const [guardarOpen, setGuardarOpen] = useState(false);
@@ -2775,8 +2775,28 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
         if (pickable(full)) out.push(full);
       });
     }
+    // Fallback de 2do nivel: si la co-compra + recomendados no llenan la tira,
+    // completá con productos de la MISMA categoría que lo que el cliente ya cargó
+    // (cross-sell suave) y, si aún falta, con los más pedidos de la org
+    // (bestsellers por prueba social). Así el carrito casi nunca queda sin nada
+    // que sumar — benchmark Amazon: la franja siempre ofrece algo relevante.
+    if (out.length < 4) {
+      const yaEsta = id => cartIds.has(id) || out.some(s => s.id === id);
+      const pop = p => (social?.[p.id]?.c || 0) + (social?.[p.id]?.best ? 100 : 0);
+      const cats = new Set(lineas.map(l => (l.item.categoria || '').toLowerCase()).filter(Boolean));
+      if (cats.size) {
+        items.filter(p => pickable(p) && !yaEsta(p.id) && cats.has((p.categoria || '').toLowerCase()))
+          .sort((a, b) => pop(b) - pop(a))
+          .forEach(p => { if (out.length < 4) out.push(p); });
+      }
+      if (out.length < 4) {
+        items.filter(p => pickable(p) && !yaEsta(p.id) && pop(p) > 0)
+          .sort((a, b) => pop(b) - pop(a))
+          .forEach(p => { if (out.length < 4) out.push(p); });
+      }
+    }
     return out.slice(0, 4);
-  }, [lineas, coBuy, recommended, items]);
+  }, [lineas, coBuy, recommended, items, social]);
 
   // Mínimo de pedido (genérico por-org vía app_config brandcfg). 0 = sin mínimo.
   // Se mide sobre el subtotal neto (mercadería sin IVA), el criterio wholesale habitual.
@@ -6693,7 +6713,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
 
       {showCart && (
         <CartDrawer carrito={carrito} items={items} session={catalogEnvioMetodos ? { ...session, envioMetodos: catalogEnvioMetodos } : session} brandCfg={brandCfg} brandNombre={brandNombre}
-          coBuy={coBuy} recommended={recommended}
+          coBuy={coBuy} recommended={recommended} social={social}
           onAdd={(it, v) => addItem(it, v, 'carrito_mas')} onAddSugerido={(it) => addItem(it, undefined, 'carrito_sugerido')} onRemove={removeItem} onRemoveLine={removeLine}
           onClose={() => setShowCart(false)}
           onGuardarLista={guardarLista}
