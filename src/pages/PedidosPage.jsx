@@ -4786,6 +4786,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
   const [vozOpen,  setVozOpen]  = useState(false); // modal "Pedí por voz"
   const [loading,  setLoading]  = useState(false);
   const [ddOpen,   setDdOpen]   = useState(false);
+  const [ddTop,    setDdTop]    = useState(0); // en mobile el panel es fixed: guardamos el borde inferior del botón para anclarlo ahí
   const ddRef = useRef(null); // wrapper del menú "Todas las categorías" para cerrar al clickear afuera
   const [menuCat,  setMenuCat]  = useState(null); // categoría madre "abierta" dentro del panel (nivel 2 del drilldown)
   const [udOpen,   setUdOpen]   = useState(false);
@@ -6046,7 +6047,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
           {(vista === 'catalogo' || vista === 'habituales') && catsMenu.length > 0 && (
             <div ref={ddRef} style={{ position: 'relative', flexShrink: 0 }}>
               <button type="button" aria-haspopup="menu" aria-expanded={ddOpen}
-                onClick={e => { e.stopPropagation(); setMenuCat(null); setDdOpen(o => !o); }} style={{
+                onClick={e => { e.stopPropagation(); setMenuCat(null); setDdTop(e.currentTarget.getBoundingClientRect().bottom); setDdOpen(o => !o); }} style={{
                 display: 'flex', alignItems: 'center', gap: 7, height: 44, padding: '0 14px',
                 border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: SANS,
                 fontSize: 14, fontWeight: 500, color: ddOpen ? G : '#3a3a32', whiteSpace: 'nowrap',
@@ -6056,17 +6057,32 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
                 </svg>
                 Todas las categorías
               </button>
+              {ddOpen && isMobile && (
+                // Backdrop en mobile: oscurece el catálogo de atrás para que el panel
+                // se lea como una hoja aparte (antes los productos asomaban al costado
+                // y quedaba "sin márgenes"). Tap en el fondo = cerrar.
+                <div onClick={() => { setDdOpen(false); setMenuCat(null); }}
+                  style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.28)',
+                    zIndex: Z.dropdown - 1 }} />
+              )}
               {ddOpen && (
-                <div role="menu" style={{ position: 'absolute', top: 44, left: 0, background: '#fff',
-                  border: '0.5px solid #e0e0d8', borderRadius: 10, padding: '6px 0',
-                  minWidth: 260, maxWidth: '92vw',
-                  // En mobile el panel se acota al alto visible (menos el header de
-                  // arriba y un colchón abajo) para que SIEMPRE scrollee y el fondo
-                  // quede a la vista; antes se iba por debajo y la barra "Ver pedido"
-                  // tapaba las últimas categorías. WebkitOverflowScrolling = inercia iOS.
-                  maxHeight: isMobile ? 'calc(100dvh - 180px)' : '70vh',
-                  overflowY: 'auto', WebkitOverflowScrolling: 'touch',
-                  boxShadow: '0 6px 24px rgba(0,0,0,.10)', zIndex: Z.dropdown }}>
+                <div role="menu" style={{
+                  background: '#fff', border: '0.5px solid #e0e0d8', padding: '6px 0',
+                  overflowY: 'auto', WebkitOverflowScrolling: 'touch', zIndex: Z.dropdown,
+                  // En mobile el panel es FIXED, anclado al borde inferior del botón, con
+                  // márgenes iguales a ambos lados (full-width menos gutters) para que no
+                  // quede pegado al borde ni asomen los productos. Se acota al alto visible
+                  // para que scrollee. En desktop: dropdown absoluto clásico.
+                  ...(isMobile ? {
+                    position: 'fixed', top: ddTop + 6, left: 12, right: 12,
+                    borderRadius: 14, maxHeight: 'calc(100dvh - ' + (ddTop + 24) + 'px)',
+                    boxShadow: '0 12px 40px rgba(0,0,0,.18)',
+                  } : {
+                    position: 'absolute', top: 44, left: 0, minWidth: 260, maxWidth: '92vw',
+                    borderRadius: 10, maxHeight: '70vh',
+                    boxShadow: '0 6px 24px rgba(0,0,0,.10)',
+                  }),
+                }}>
                   {menuCat == null ? (
                     <>
                     {/* "Todos los productos" limpia el filtro. Vive acá adentro
