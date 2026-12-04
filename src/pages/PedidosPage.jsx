@@ -853,10 +853,20 @@ function PrecioAntes({ base, pct, size = 12 }) {
   );
 }
 
-// Precio por kg de referencia (estilo supermercado). Sólo aparece cuando la org lo
-// configura (brandCfg.precioDisplay 'ambos' | 'kg') y el producto tiene peso cargado.
-// El /kg se deriva del precio neto resuelto ÷ peso, así respeta descuentos de lista.
-// 'ambos' = chico y gris bajo el total; 'kg' = más marcado (el /kg es el protagonista).
+// Unidad del precio de referencia: kg (peso) o lt (volumen). El dato de peso vive en
+// `peso_kg` para ambos (kg y litros se guardan igual), así que la unidad se infiere del
+// formato/nombre: si menciona una medida de volumen (L/lt/litro/ml/cc) con un número
+// adelante, es /lt; si no, /kg (default seguro). Es sólo la ETIQUETA; el número no cambia.
+function unidadReferencia(item) {
+  const t = `${item?.formato || ''} ${item?.unidad || ''} ${item?.nombre || item?.name || ''}`.toLowerCase();
+  return /\d+\s*[.,]?\d*\s*(ml|cc|lt|lts|litro|litros|l)\b/.test(t) ? 'lt' : 'kg';
+}
+
+// Precio por kg/lt de referencia (estilo supermercado mayorista). Sólo aparece cuando la
+// org lo configura (brandCfg.precioDisplay 'ambos' | 'kg') y el producto tiene peso cargado.
+// Se deriva del precio neto resuelto ÷ peso, así respeta descuentos de lista. 'ambos' =
+// chico y gris bajo el total; 'kg' = más marcado. Esta línea es REFERENCIA: va a 2 decimales
+// (estándar de moneda) aunque fmt.price permita 3 — el 3er decimal acá es ruido ($0,00x).
 function PorKgRef({ item, brandCfg, precio }) {
   const modo = brandCfg?.precioDisplay || 'total';
   const peso = Number(item?.peso_kg) || 0;
@@ -865,7 +875,7 @@ function PorKgRef({ item, brandCfg, precio }) {
   const fuerte = modo === 'kg';
   return (
     <div style={{ fontSize: fuerte ? 13 : 11, color: fuerte ? '#1a1a18' : GRAY, fontWeight: fuerte ? 700 : 500, marginTop: 1 }}>
-      {fmt.price(p / peso)}<span style={{ fontWeight: 400, color: GRAY }}> /kg</span>
+      {fmt.currency(p / peso)}<span style={{ fontWeight: 400, color: GRAY }}> /{unidadReferencia(item)}</span>
     </div>
   );
 }
