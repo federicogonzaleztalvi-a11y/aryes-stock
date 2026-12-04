@@ -6059,7 +6059,13 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
               {ddOpen && (
                 <div role="menu" style={{ position: 'absolute', top: 44, left: 0, background: '#fff',
                   border: '0.5px solid #e0e0d8', borderRadius: 10, padding: '6px 0',
-                  minWidth: 260, maxWidth: '92vw', maxHeight: '70vh', overflowY: 'auto',
+                  minWidth: 260, maxWidth: '92vw',
+                  // En mobile el panel se acota al alto visible (menos el header de
+                  // arriba y un colchón abajo) para que SIEMPRE scrollee y el fondo
+                  // quede a la vista; antes se iba por debajo y la barra "Ver pedido"
+                  // tapaba las últimas categorías. WebkitOverflowScrolling = inercia iOS.
+                  maxHeight: isMobile ? 'calc(100dvh - 180px)' : '70vh',
+                  overflowY: 'auto', WebkitOverflowScrolling: 'touch',
                   boxShadow: '0 6px 24px rgba(0,0,0,.10)', zIndex: Z.dropdown }}>
                   {menuCat == null ? (
                     <>
@@ -6639,7 +6645,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
         </div>
       )}
 
-      {totalItems > 0 && !showCart && (
+      {totalItems > 0 && !showCart && !(isMobile && ddOpen) && (
         isMobile ? (
           /* Celular: en vez de un círculo chico, una píldora ancha centrada con
              etiqueta. Es el patrón de las apps de compra (Amazon/Mercado Libre):
