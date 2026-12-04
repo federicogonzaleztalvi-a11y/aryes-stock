@@ -2579,6 +2579,10 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   // (descargar PDF / enviar por mail). lastOrderId es el id real devuelto por el
   // endpoint, necesario para pedir el comprobante; en demo queda null.
   const [showPreview, setShowPreview] = useState(false);
+  // Checkout por pasos: en el preview, false = paso "Datos" (facturación + envío),
+  // true = paso "Confirmar" (detalle + totales). Si no hay datos ni envío que
+  // completar, el preview arranca directo en "Confirmar" (ver enRevisar).
+  const [pasoRevisar, setPasoRevisar] = useState(false);
   // Detalle de productos en la confirmación: colapsable (patrón Shopify/Amazon).
   // Con listas largas el detalle empuja el total y la nota fuera de la vista; se
   // colapsa por defecto y se abre para verificar. null = todavía no decidido por
@@ -2853,7 +2857,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
       }
 
       // Núcleo obligatorio + guardado del perfil del cliente antes de enviar.
-      if (bloqueaDatos) { setShowPreview(true); setErr('Completá tus datos obligatorios (marcados con *) para confirmar.'); return; }
+      if (bloqueaDatos) { setShowPreview(true); setPasoRevisar(false); setErr('Completá tus datos obligatorios (marcados con *) para confirmar.'); return; }
       if (session?.token && perfilDirty && perfil) {
         setLoading(true); setErr('');
         try {
@@ -3036,6 +3040,20 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
     // Con pocas líneas se muestra el detalle abierto; con muchas arranca colapsado
     // para que total + nota + confirmar queden a la vista sin scroll (Shopify).
     const detalleVisible = detalleAbierto === null ? lineasConCalc.length <= 4 : detalleAbierto;
+    // ── Checkout por pasos ───────────────────────────────────────────────────
+    // Paso 1 "Datos": form de facturación/entrega + elección de envío (sólo lo
+    // que realmente hay que completar). Paso 2 "Confirmar": detalle + totales.
+    // Si no hay datos ni envío que pedir (comprador completo, org sin métodos de
+    // envío), no tiene sentido un paso vacío → se arranca directo en Confirmar.
+    // Las condiciones espejan EXACTO el gate de render de cada bloque más abajo.
+    const datosVisibles = !isDemo && !!session?.token && perfil !== null && (!nucleoCompleto || perfilDirty);
+    const envioVisible = metodosEnvio.length > 0 || repartoOculto;
+    const necesitaDatos = datosVisibles || envioVisible;
+    const enRevisar = pasoRevisar || !necesitaDatos;
+    const pasosCheckout = necesitaDatos
+      ? [{ k: 'cart', label: 'Carrito' }, { k: 'datos', label: 'Datos' }, { k: 'rev', label: 'Confirmar' }]
+      : [{ k: 'cart', label: 'Carrito' }, { k: 'rev', label: 'Confirmar' }];
+    const idxPaso = necesitaDatos ? (enRevisar ? 2 : 1) : 1;
     return (
       <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.35)', zIndex: Z.overlay,
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
@@ -3059,6 +3077,31 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                 <div style={{ fontSize: 12, fontWeight: 600, color: '#1a1a18' }}>{fechaHoy}</div>
               </div>
             </div>
+          </div>
+
+          {/* Stepper del checkout (Carrito ✓ → Datos → Confirmar). Da sensación de
+              progreso tipo Amazon/Shopify y deja claro en qué paso está. */}
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
+            padding: '14px 24px 2px', background: '#fbfbf9', borderBottom: '1px solid #f0f0ec' }}>
+            {pasosCheckout.map((p, i) => (
+              <React.Fragment key={p.k}>
+                {i > 0 && (
+                  <div style={{ width: 30, height: 2, background: i <= idxPaso ? G : '#e2e2da',
+                    marginTop: 11, marginLeft: 6, marginRight: 6 }} />
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                  <div style={{ width: 23, height: 23, borderRadius: '50%', display: 'flex',
+                    alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
+                    background: i <= idxPaso ? G : '#fff',
+                    border: i <= idxPaso ? `1.5px solid ${G}` : '1.5px solid #d4d4cc',
+                    color: i <= idxPaso ? '#fff' : '#a0a09a' }}>
+                    {i < idxPaso ? '✓' : i + 1}
+                  </div>
+                  <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: .2,
+                    color: i <= idxPaso ? G : '#a0a09a' }}>{p.label}</span>
+                </div>
+              </React.Fragment>
+            ))}
           </div>
 
           {/* Cliente */}
@@ -3148,6 +3191,9 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
             </div>
           )}
 
+          {/* Detalle + totales: SÓLO en el paso "Confirmar". En el paso "Datos" se
+              ocultan para que el comprador se concentre en completar sus datos. */}
+          {enRevisar && (<>
           {/* Detalle — colapsable (Shopify): el header es un botón que abre/cierra
               la lista. Total + nota + confirmar quedan siempre cerca, sin scroll. */}
           <div style={{ padding: '12px 24px' }}>
@@ -3197,6 +3243,10 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
           <div style={{ padding: '0 24px 16px' }}>
             <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} boxed totalSize={20} />
           </div>
+          </>)}
+
+          {/* Datos + envío: SÓLO en el paso "Datos". En "Confirmar" se ocultan. */}
+          {!enRevisar && (<>
 
           {/* Datos de facturación y entrega (self-service, núcleo obligatorio).
               Se muestra si faltan datos O si el cliente ya empezó a editar
@@ -3355,6 +3405,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               )}
             </div>
           )}
+          </>)}
 
           {/* Nota del pedido — editable acá, en la confirmación (se movió del
               carrito para no recargarlo). Siempre visible para que el cliente
@@ -3402,37 +3453,56 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               </div>
             )}
             <div style={{ display: 'flex', gap: 10 }}>
-              <button onClick={() => setShowPreview(false)} style={{
+              <button onClick={() => { if (enRevisar && necesitaDatos) setPasoRevisar(false); else setShowPreview(false); }} style={{
                 flex: '0 0 auto', padding: '12px 18px', background: '#fff', color: '#1a1a18',
                 border: '1px solid #e0e0d8', borderRadius: 50, fontSize: 14, fontWeight: 600,
                 cursor: 'pointer', fontFamily: SANS }}>
-                ← Editar
+                {enRevisar && necesitaDatos ? '← Volver' : '← Editar'}
               </button>
-              {/* CTA primario SIEMPRE accionable: si el bloqueo es "faltan datos" o
-                  "falta elegir envío", el botón lleva a esa sección (que vive más
-                  arriba, escondida bajo el detalle) en vez de quedar muerto al pie.
-                  Sólo queda deshabilitado por estados sin destino claro (enviando,
+              {/* CTA primario según el paso. Paso "Datos": "Continuar" avanza a
+                  Confirmar; si falta algo (datos o envío) el botón lleva a esa
+                  sección en vez de quedar muerto. Paso "Confirmar": confirma el
+                  pedido. Inerte sólo por estados sin destino claro (enviando,
                   carrito vacío, bajo el mínimo). */}
               {(() => {
-                const bloqueoNavegable = !loading && lineas.length > 0 && cumpleMinimo && (bloqueaDatos || envioIncompleto);
                 const inerte = loading || lineas.length === 0 || !cumpleMinimo;
-                const onClickCta = bloqueaDatos ? (() => irASeccion(datosSecRef))
-                  : envioIncompleto ? (() => irASeccion(envioSecRef))
-                  : confirmar;
+                const estilo = {
+                  flex: 1, padding: '12px 0',
+                  background: inerte ? '#c8c8c0' : G,
+                  color: '#fff', border: 'none', borderRadius: 50, fontSize: 14, fontWeight: 600,
+                  cursor: inerte ? 'not-allowed' : 'pointer', fontFamily: SANS,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                };
+                if (!enRevisar) {
+                  // Paso Datos: validar y avanzar.
+                  const faltaAlgo = bloqueaDatos || envioIncompleto;
+                  const onClickCta = bloqueaDatos ? (() => irASeccion(datosSecRef))
+                    : envioIncompleto ? (() => irASeccion(envioSecRef))
+                    : (() => setPasoRevisar(true));
+                  const label = bloqueaDatos ? 'Completá tus datos'
+                    : envioIncompleto ? (metodoSelEnvio ? 'Completá el destino' : 'Elegí cómo recibir')
+                    : 'Continuar';
+                  return (
+                    <button onClick={inerte ? undefined : onClickCta} disabled={inerte} aria-disabled={inerte} style={estilo}>
+                      {label}
+                      {!inerte && faltaAlgo && (
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 5v14M5 12l7 7 7-7"/>
+                        </svg>
+                      )}
+                      {!inerte && !faltaAlgo && (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 12h14M13 6l6 6-6 6"/>
+                        </svg>
+                      )}
+                    </button>
+                  );
+                }
+                // Paso Confirmar: enviar el pedido.
                 return (
-              <button onClick={inerte ? undefined : onClickCta} disabled={inerte} aria-disabled={inerte} style={{
-                flex: 1, padding: '12px 0',
-                background: inerte ? '#c8c8c0' : G,
-                color: '#fff', border: 'none', borderRadius: 50, fontSize: 14, fontWeight: 600,
-                cursor: inerte ? 'not-allowed' : 'pointer', fontFamily: SANS,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
-                {loading ? 'Enviando…' : (bloqueaDatos ? 'Completá tus datos' : (envioIncompleto ? (metodoSelEnvio ? 'Completá el destino' : 'Elegí cómo recibir') : 'Confirmar pedido'))}
-                {bloqueoNavegable && (
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 5v14M5 12l7 7 7-7"/>
-                  </svg>
-                )}
-              </button>
+                  <button onClick={inerte ? undefined : confirmar} disabled={inerte} aria-disabled={inerte} style={estilo}>
+                    {loading ? 'Enviando…' : 'Confirmar pedido'}
+                  </button>
                 );
               })()}
             </div>
@@ -3952,7 +4022,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
           {/* CTA único: lleva a la pantalla de confirmación (donde se elige sucursal
               y nota). Antes había "Previsualizar" + "Confirmar" juntos, lo que
               recargaba el footer y permitía confirmar sin pasar por la sucursal. */}
-          <button onClick={() => { setErr(''); setShowPreview(true); }}
+          <button onClick={() => { setErr(''); setPasoRevisar(false); setShowPreview(true); }}
             disabled={lineas.length === 0 || !cumpleMinimo} style={{
             width: '100%', padding: '13px 0',
             background: lineas.length === 0 || !cumpleMinimo ? '#c8c8c0' : G,
