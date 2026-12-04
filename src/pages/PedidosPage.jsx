@@ -877,6 +877,16 @@ function esUnidadVenta(unidad) {
   return !!unidad && !/^\/?\s*(kg|kgs|kilo|kilos|lt|lts|litro|litros|gr|grs|gramo|gramos|ml)\.?$/i.test(String(unidad).trim());
 }
 
+// Etiqueta de la unidad de CONTEO para mostrar junto a una cantidad ("3 u", "/ u",
+// "a precio caja"). Si la "unidad" del producto es un sufijo de peso/volumen
+// (kg/lt/...), NO es una unidad de conteo real: la cantidad son unidades/bultos,
+// no kilos. Devuelve la unidad sólo cuando es unidad de venta real; si no, el
+// fallback ('u'). Evita bugs como "3 kg ×" o "$86,07 / kg" cuando en realidad
+// son 3 unidades (el peso real vive en peso_kg, no en esta etiqueta).
+function unidadConteo(unidad, fallback = 'u') {
+  return esUnidadVenta(unidad) ? String(unidad).replace(/^\//, '').trim() : fallback;
+}
+
 // Bloque de precio para una línea MIXTA (parte a precio de caja cerrada, parte
 // suelta a precio de lista). En vez de un único precio/% —que sería un promedio que
 // no es ninguna regla configurada— mostramos:
@@ -889,7 +899,7 @@ function PrecioMixto({ calc, item, variant = 'card' }) {
   const trDist = calc.tramos.find(t => t.distribuidor);
   const trSuelto = calc.tramos.find(t => !t.distribuidor);
   if (!trDist || !trSuelto) return null;
-  const uLbl = item.unidad || 'u';
+  const uLbl = unidadConteo(item.unidad);
   const showUnid = esUnidadVenta(item.unidad);
   const heroSize = variant === 'pdp' ? 24 : 16;
   const lblSize = variant === 'pdp' ? 13 : 11;
@@ -960,7 +970,7 @@ function EntregaHint({ reparto, zona }) {
 }
 
 // ── Product Card ──────────────────────────────────────────────────────────────
-function ProductCard({ item, qty, onAdd, onRemove, brandCfg, carrito, onOpen, onPickVariants, social, entregaCorta, publico }) {
+function ProductCard({ item, qty, onAdd, onRemove, brandCfg, carrito, onOpen, onPickVariants, social, entregaCorta, publico, cargando }) {
   const [imgErr, setImgErr] = useState(false);
   const [hov, setHov] = useState(false);
   const [pressed, setPressed] = useState(false); // feedback táctil (equiv. a hover en touch)
@@ -1165,6 +1175,12 @@ function ProductCard({ item, qty, onAdd, onRemove, brandCfg, carrito, onOpen, on
               Ingresá para comprar
             </button>
           )
+        ) : (item.precio === 0 && cargando) ? (
+          /* Flash de "Sin precio": mientras el catálogo todavía se está hidratando
+             (refresco en vuelo), un precio en 0 es casi siempre transitorio, no un
+             producto realmente sin precio. Mostramos un placeholder shimmer en vez
+             de etiquetar "Sin precio" y deshabilitar el botón por un instante. */
+          <div className="sk-shimmer" aria-hidden="true" style={{ marginTop: 4, height: 38, borderRadius: 8 }} />
         ) : (
           <button className="pz-press" onClick={() => onAdd(item)} disabled={item.precio === 0} style={{
             marginTop: 4, padding: '11px 0',
@@ -1624,7 +1640,7 @@ function ProductDetail({ item, carrito, onAdd, onRemove, onSetQty, brandCfg, isM
               así el separador nunca queda colgando cuando faltan campos. */}
           {(() => {
             const specs = [
-              ['Formato',            showUnidad ? item.unidad : (item.unidad && item.unidad !== 'un' ? item.unidad : null)],
+              ['Formato',            esUnidadVenta(item.unidad) ? item.unidad : null],
               ['Marca',              item.marca || null],
               ['Categoría',          item.categoria || null],
               ['Subcategoría',       item.subcategoria || null],
@@ -2469,6 +2485,13 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
   const [detalleAbierto, setDetalleAbierto] = useState(null);
   const [lastOrderId, setLastOrderId] = useState(null);
   const [downloading, setDownloading] = useState(false);
+  // Refs a las secciones que pueden bloquear la confirmación (datos obligatorios /
+  // método de envío). El CTA primario nunca es un botón muerto: si falta algo,
+  // lleva al cliente a ESA sección (patrón Amazon "fix this to continue") en vez
+  // de quedar deshabilitado al pie mientras el bloqueo vive escondido más arriba.
+  const datosSecRef = useRef(null);
+  const envioSecRef = useRef(null);
+  const irASeccion = (ref) => { const el = ref?.current; if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   const [emailOpen,   setEmailOpen]   = useState(false);
   const [emailAddr,   setEmailAddr]   = useState('');
   // Avisos push del estado del pedido (modelo Amazon). 'idle' → ofrecer; 'ok' →
@@ -2752,7 +2775,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
           org: ORG, clienteId: session.clienteId,
           clienteNombre: session.nombre, clienteTelefono: session.tel,
           items: lineasConCalc.map(l => ({
-            productId: l.item.id, nombre: l.item.nombre, unidad: l.item.unidad,
+            productId: l.item.id, nombre: l.item.nombre, unidad: unidadConteo(l.item.unidad),
             cantidad: l.qty, precioUnit: l.precioConDto, subtotal: l.netoLinea,
             // Desglose por tramo (caja cerrada): el PDF/mail lo muestra en filas
             // separadas en vez de un % promedio. Solo cuando hay más de un tramo;
@@ -2834,7 +2857,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
         body: JSON.stringify({
           items: lineasConCalc.map(l => ({
-            productId: l.item.id, nombre: l.item.nombre, unidad: l.item.unidad,
+            productId: l.item.id, nombre: l.item.nombre, unidad: unidadConteo(l.item.unidad),
             cantidad: l.qty, precioUnit: l.precioConDto, subtotal: l.netoLinea,
             ...(l.tramos && l.tramos.length > 1 ? { tramos: l.tramos.map(t => ({
               unidades: t.unidades, precioUnit: t.precioUnit, distribuidor: !!t.distribuidor,
@@ -3039,7 +3062,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                 <div style={{ flex: 1, paddingRight: 12 }}>
                   <div style={{ fontSize: 13, fontWeight: 500, color: '#1a1a18' }}>{item.nombre}</div>
                   <div style={{ fontSize: 11, color: '#6a6a68', marginTop: 2 }}>
-                    {qty} {item.unidad || ''}
+                    {qty}{esUnidadVenta(item.unidad) ? ` ${unidadConteo(item.unidad)}` : ''}
                     {(!tramos || tramos.length <= 1) && <> × {fmt.price(precioConDto)}</>}
                     {(!tramos || tramos.length <= 1) && descEfectivoPct > 0 && <span style={{ color: '#dc2626', marginLeft: 4 }}>-{descEfectivoPct}%</span>}
                     <span style={{ color: '#c0c0b8', marginLeft: 4 }}>IVA {ivaRate}%</span>
@@ -3050,7 +3073,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                     <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
                       {tramos.map((t, i) => (
                         <div key={i} style={{ fontSize: 11, color: t.distribuidor ? G : '#6a6a68', fontWeight: t.distribuidor ? 600 : 400 }}>
-                          {t.distribuidor ? '✓ ' : '• '}{t.unidades} {item.unidad || 'u'} × {fmt.price(t.precioUnit)}
+                          {t.distribuidor ? '✓ ' : '• '}{t.unidades} {unidadConteo(item.unidad)} × {fmt.price(t.precioUnit)}
                           {t.dtoPct > 0 && <span style={{ color: '#dc2626', marginLeft: 4 }}>-{Math.round(t.dtoPct)}%</span>}
                           {t.distribuidor && <span style={{ marginLeft: 4 }}>(precio distribuidor)</span>}
                         </div>
@@ -3076,12 +3099,14 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
               eso ya no pasa; para un cliente ya completo (que no tocó nada) sigue
               oculto como antes. */}
           {!isDemo && session?.token && perfil !== null && (!nucleoCompleto || perfilDirty) && (
+            <div ref={datosSecRef}>
             <DatosClienteBlock perfil={perfil} onCampo={setPerfilCampo} nucleoCompleto={nucleoCompleto} autoAbrir={!tienePedidos} modoRut={modoRut} onElegirModo={setModoElegido} />
+            </div>
           )}
 
           {/* Envío: cómo recibir el pedido (genérico por-org; solo si hay métodos) */}
           {(metodosEnvio.length > 0 || repartoOculto) && (
-            <div style={{ padding: '0 24px 16px' }}>
+            <div ref={envioSecRef} style={{ padding: '0 24px 16px' }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: G, letterSpacing: .5, marginBottom: 8 }}>¿CÓMO QUERÉS RECIBIR EL PEDIDO?</div>
               {repartoOculto && (
                 <div style={{ fontSize: 12.5, color: '#92600a', background: '#fef9ec', border: '1px solid #f6e3b4', borderRadius: 8, padding: '8px 11px', marginBottom: 10, fontFamily: SANS }}>
@@ -3276,13 +3301,33 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                 cursor: 'pointer', fontFamily: SANS }}>
                 ← Editar
               </button>
-              <button onClick={confirmar} disabled={loading || lineas.length === 0 || !cumpleMinimo || envioIncompleto || bloqueaDatos} style={{
+              {/* CTA primario SIEMPRE accionable: si el bloqueo es "faltan datos" o
+                  "falta elegir envío", el botón lleva a esa sección (que vive más
+                  arriba, escondida bajo el detalle) en vez de quedar muerto al pie.
+                  Sólo queda deshabilitado por estados sin destino claro (enviando,
+                  carrito vacío, bajo el mínimo). */}
+              {(() => {
+                const bloqueoNavegable = !loading && lineas.length > 0 && cumpleMinimo && (bloqueaDatos || envioIncompleto);
+                const inerte = loading || lineas.length === 0 || !cumpleMinimo;
+                const onClickCta = bloqueaDatos ? (() => irASeccion(datosSecRef))
+                  : envioIncompleto ? (() => irASeccion(envioSecRef))
+                  : confirmar;
+                return (
+              <button onClick={inerte ? undefined : onClickCta} disabled={inerte} aria-disabled={inerte} style={{
                 flex: 1, padding: '12px 0',
-                background: loading || lineas.length === 0 || !cumpleMinimo || envioIncompleto || bloqueaDatos ? '#c8c8c0' : G,
+                background: inerte ? '#c8c8c0' : G,
                 color: '#fff', border: 'none', borderRadius: 50, fontSize: 14, fontWeight: 600,
-                cursor: (loading || !cumpleMinimo || envioIncompleto || bloqueaDatos) ? 'not-allowed' : 'pointer', fontFamily: SANS }}>
+                cursor: inerte ? 'not-allowed' : 'pointer', fontFamily: SANS,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
                 {loading ? 'Enviando…' : (bloqueaDatos ? 'Completá tus datos' : (envioIncompleto ? (metodoSelEnvio ? 'Completá el destino' : 'Elegí cómo recibir') : 'Confirmar pedido'))}
+                {bloqueoNavegable && (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12l7 7 7-7"/>
+                  </svg>
+                )}
               </button>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -3625,7 +3670,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                         mayor, el unitario real es más bajo. Mostrar item.precio + "-X%"
                         del tramo parecía un descuento apilado. Referencia tachada al lado. */}
                     {(!tramos || tramos.length <= 1) && descEfectivoPct > 0 && <span style={{ color: '#b0b0a8', textDecoration: 'line-through' }}>{fmt.price(precioRef)}</span>}
-                    <span>{fmt.price((!tramos || tramos.length <= 1) ? precioConDto : item.precio)}{item.unidad ? ` / ${item.unidad}` : ''}</span>
+                    <span>{fmt.price((!tramos || tramos.length <= 1) ? precioConDto : item.precio)}{esUnidadVenta(item.unidad) ? ` / ${unidadConteo(item.unidad)}` : ''}</span>
                     {(!tramos || tramos.length <= 1) && descEfectivoPct > 0 && <span style={{ color: '#dc2626' }}>-{descEfectivoPct}%</span>}
                     <span style={{ color: '#c0c0b8' }}>IVA {ivaRate}%</span>
                   </div>
@@ -3636,7 +3681,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                     <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
                       {tramos.map((t, i) => (
                         <div key={i} style={{ fontSize: 11, color: t.distribuidor ? G : '#6a6a68', fontWeight: t.distribuidor ? 600 : 400 }}>
-                          {t.distribuidor ? '✓ ' : '• '}{t.unidades} {item.unidad || 'u'} × {fmt.price(t.precioUnit)}
+                          {t.distribuidor ? '✓ ' : '• '}{t.unidades} {unidadConteo(item.unidad)} × {fmt.price(t.precioUnit)}
                           {t.dtoPct > 0 && <span style={{ color: '#dc2626', marginLeft: 4 }}>-{Math.round(t.dtoPct)}%</span>}
                           {t.distribuidor && <span style={{ marginLeft: 4 }}>(precio distribuidor)</span>}
                         </div>
@@ -3644,7 +3689,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                     </div>
                   ) : unidEnCaja > 0 && (
                     <div style={{ fontSize: 11, color: G, fontWeight: 600, marginTop: 3 }}>
-                      ✓ {unidEnCaja} {item.unidad || 'u'} a precio distribuidor (caja cerrada)
+                      ✓ {unidEnCaja} {unidadConteo(item.unidad)} a precio distribuidor (caja cerrada)
                     </div>
                   )}
                 </div>
@@ -3665,7 +3710,10 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onVerPedidos,
                     width: 44, height: 44, border: 'none', background: '#f7f7f4', color: G,
                     fontSize: 18, fontWeight: 700, cursor: 'pointer',
                     display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{'\u2212'}</button>
-                  <span aria-live="polite" style={{ minWidth: 36, textAlign: 'center', fontSize: 13, fontWeight: 700, color: '#1a1a18' }}>{qty}</span>
+                  <input type="number" inputMode="numeric" min="0" value={qty} aria-label={`Cantidad de ${item.nombre}`}
+                    onChange={e => { const v = parseInt(e.target.value, 10); if (isNaN(v) || v <= 0) { onRemoveLine && onRemoveLine(item, variantId); } else { const d = v - qty; if (d > 0) for (let i = 0; i < d; i++) onAdd && onAdd(item, variantId); else if (d < 0) for (let i = 0; i < -d; i++) onRemove && onRemove(item, variantId); } }}
+                    onFocus={e => e.target.select()}
+                    style={{ width: 48, height: 44, boxSizing: 'border-box', textAlign: 'center', fontSize: 15, fontWeight: 700, color: '#1a1a18', border: 'none', borderLeft: '1px solid #e2e2dc', borderRight: '1px solid #e2e2dc', outline: 'none', background: '#fff', MozAppearance: 'textfield' }} />
                   <button onClick={() => onAdd && onAdd(item, variantId)} aria-label={`Agregar uno de ${item.nombre}`} style={{
                     width: 44, height: 44, border: 'none', background: '#f7f7f4', color: G,
                     fontSize: 18, fontWeight: 700, cursor: 'pointer',
@@ -6197,7 +6245,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
                   <ProductCard key={item.id} item={item} brandCfg={brandCfg} carrito={carrito}
                     qty={carrito[item.id] || 0} onAdd={addItem} onRemove={removeItem} onOpen={setDetalle}
                     onPickVariants={setPickSheet} social={socialOn ? social[item.id] : null}
-                    entregaCorta={entregaCortaCard} publico={isPublic} />
+                    entregaCorta={entregaCortaCard} publico={isPublic} cargando={loading} />
                 ))}
               </div>
                 </>);
