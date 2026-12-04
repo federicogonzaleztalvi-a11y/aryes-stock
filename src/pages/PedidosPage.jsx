@@ -6074,7 +6074,12 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
                   // quede pegado al borde ni asomen los productos. Se acota al alto visible
                   // para que scrollee. En desktop: dropdown absoluto clásico.
                   ...(isMobile ? {
-                    position: 'fixed', top: ddTop + 6, left: 12, right: 12,
+                    // Compacto (ancho por contenido, ~260), NO full-width: solo
+                    // despegado del borde con un margen izquierdo. El backdrop tapa
+                    // el catálogo de atrás, así no hace falta estirarlo a toda la
+                    // pantalla. maxWidth evita que se desborde en pantallas angostas.
+                    position: 'fixed', top: ddTop + 6, left: 12,
+                    minWidth: 260, maxWidth: 'calc(100vw - 24px)',
                     borderRadius: 14, maxHeight: 'calc(100dvh - ' + (ddTop + 24) + 'px)',
                     boxShadow: '0 12px 40px rgba(0,0,0,.18)',
                   } : {
