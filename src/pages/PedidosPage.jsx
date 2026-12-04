@@ -2636,10 +2636,17 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
     ? !!(perfil && perfil.contacto && perfil.address && perfil.ciudad)
     : !!(perfil && perfil.razon_social && perfil.rut && perfil.address && perfil.ciudad && perfil.contacto);
   const datosIncompletos = !isDemo && !!session?.token && !nucleoCompleto;
+  // Flag por-org: distribuidoras high-touch (ej. Eric) dan de alta al cliente a mano
+  // en la PRIMERA compra, así que el RUT/razón social/dirección ya están en la ficha.
+  // Pedirlos de nuevo en el checkout es fricción redundante → con pedirDatosCheckout:false
+  // se saca el bloque y el bloqueo, y el checkout queda en envío → confirmar. Default true
+  // (self-serve que sí necesita capturar los datos en línea). El dato igual viaja con el
+  // pedido desde la ficha. Ver notas de "checkout sin datos (modelo Sysco)".
+  const pedirDatos = brandCfg?.pedirDatosCheckout !== false;
   // El núcleo fiscal (RUT + razón social, o mínimos de envío para consumo final) es
-  // obligatorio para poder facturar. Bloqueamos a TODOS los compradores sin datos,
-  // nuevos y establecidos por igual — no es una alarma opcional, es un paso del pedido.
-  const bloqueaDatos = datosIncompletos;
+  // obligatorio para poder facturar. Bloqueamos a los compradores sin datos salvo que
+  // la org capture los datos por fuera (pedirDatos=false) — ahí no es un paso del pedido.
+  const bloqueaDatos = datosIncompletos && pedirDatos;
 
   // La clave puede ser "id" (producto simple) o "id::variantId" (con variante).
   // Resolvemos el producto base y, si hay variante, anexamos su etiqueta al nombre
@@ -3071,7 +3078,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
     // Si no hay datos ni envío que pedir (comprador completo, org sin métodos de
     // envío), no tiene sentido un paso vacío → se arranca directo en Confirmar.
     // Las condiciones espejan EXACTO el gate de render de cada bloque más abajo.
-    const datosVisibles = !isDemo && !!session?.token && perfil !== null && (!nucleoCompleto || perfilDirty);
+    const datosVisibles = pedirDatos && !isDemo && !!session?.token && perfil !== null && (!nucleoCompleto || perfilDirty);
     const envioVisible = metodosEnvio.length > 0 || repartoOculto;
     const necesitaDatos = datosVisibles || envioVisible;
     const enRevisar = pasoRevisar || !necesitaDatos;
@@ -3280,7 +3287,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               foco y la vista saltaba a envío. Manteniéndolo montado mientras edita,
               eso ya no pasa; para un cliente ya completo (que no tocó nada) sigue
               oculto como antes. */}
-          {!isDemo && session?.token && perfil !== null && (!nucleoCompleto || perfilDirty) && (
+          {pedirDatos && !isDemo && session?.token && perfil !== null && (!nucleoCompleto || perfilDirty) && (
             <div ref={datosSecRef}>
             <DatosClienteBlock perfil={perfil} onCampo={setPerfilCampo} nucleoCompleto={nucleoCompleto} autoAbrir={!nucleoCompleto} modoRut={modoRut} onElegirModo={setModoElegido} />
             </div>
