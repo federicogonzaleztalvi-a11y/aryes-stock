@@ -305,6 +305,7 @@ const describeAction = (action: string, detail: string): string => {
             vendedorId: r.vendedor_id||null,
             envioMetodos: Array.isArray(r.envio_metodos) ? r.envio_metodos : [],
             envioMetodoDefault: r.envio_metodo_default || '',
+            envioDestinoDefault: r.envio_destino_default || '',
             grupoId: r.grupo_id || null,
           }));
           setClientes(mappedClientes);

@@ -511,7 +511,7 @@ function ClientesTab(){
   const { confirm, ConfirmDialog } = useConfirm();
   const TIPOS=["Panadería","Heladería","Pastelería","HORECA","Catering","Supermercado","Otro"];
   const TCOLOR={"Panadería":"#f59e0b","Heladería":"#3b82f6","Pastelería":"#ec4899","HORECA":"#8b5cf6","Catering":"#06b6d4","Supermercado":"#10b981","Otro":"#6b7280"};
-  const emptyForm={nombre:'',codigo:'',tipo:'Panadería',condPago:'credito_30',limiteCredito:'',emailFacturacion:'',telefonoCobranza:'',emailCobranza:'',rut:'',telefono:'',email:'',direccion:'',direccionFiscal:'',fiscalIgualEntrega:false,ciudad:'',contacto:'',notas:'',listaId:'',horarioDesde:'',horarioHasta:'',diasRecepcion:'',zonaEntrega:'',vendedorId:'',grupoId:'',envioMetodos:[],envioMetodoDefault:''};
+  const emptyForm={nombre:'',codigo:'',tipo:'Panadería',condPago:'credito_30',limiteCredito:'',emailFacturacion:'',telefonoCobranza:'',emailCobranza:'',rut:'',telefono:'',email:'',direccion:'',direccionFiscal:'',fiscalIgualEntrega:false,ciudad:'',contacto:'',notas:'',listaId:'',horarioDesde:'',horarioHasta:'',diasRecepcion:'',zonaEntrega:'',vendedorId:'',grupoId:'',envioMetodos:[],envioMetodoDefault:'',envioDestinoDefault:''};
   const [form,setForm]=useState(emptyForm);
   const [editId,setEditId]=useState(null);
   
@@ -567,6 +567,8 @@ function ClientesTab(){
       envio_metodos:     Array.isArray(client.envioMetodos) && client.envioMetodos.length ? client.envioMetodos : null,
       // Método de envío pre-seleccionado por defecto en el checkout del portal (id de brandcfg.envio.metodos).
       envio_metodo_default: client.envioMetodoDefault || null,
+      // Destino de agencia pre-cargado (localidad/sucursal) para este cliente.
+      envio_destino_default: client.envioDestinoDefault || null,
       pais:              client.pais              || '',
       created_at:        client.creado            || new Date().toISOString(),
     }, 'id').catch(e=>{
@@ -623,7 +625,7 @@ function ClientesTab(){
     setVista('lista');
   };
 
-  const edit=(x)=>{setForm({nombre:x.nombre,codigo:x.codigo||'',tipo:x.tipo,rut:x.rut||'',telefono:x.telefono||'',email:x.email||'',direccion:x.direccion||'',direccionFiscal:x.direccionFiscal||'',fiscalIgualEntrega:(!x.direccionFiscal||x.direccionFiscal===x.direccion),ciudad:x.ciudad||'',contacto:x.contacto||'',notas:x.notas||'',condPago:x.condPago||'credito_30',limiteCredito:x.limiteCredito||'',emailFacturacion:x.emailFacturacion||'',telefonoCobranza:x.telefonoCobranza||'',emailCobranza:x.emailCobranza||'',listaId:x.listaId||'',horarioDesde:x.horarioDesde||'',horarioHasta:x.horarioHasta||'',diasRecepcion:x.diasRecepcion||'',zonaEntrega:x.zonaEntrega||'',vendedorId:x.vendedorId||'',grupoId:x.grupoId||'',envioMetodos:Array.isArray(x.envioMetodos)?x.envioMetodos:[],envioMetodoDefault:x.envioMetodoDefault||''});setEditId(x.id);setVista('form');};
+  const edit=(x)=>{setForm({nombre:x.nombre,codigo:x.codigo||'',tipo:x.tipo,rut:x.rut||'',telefono:x.telefono||'',email:x.email||'',direccion:x.direccion||'',direccionFiscal:x.direccionFiscal||'',fiscalIgualEntrega:(!x.direccionFiscal||x.direccionFiscal===x.direccion),ciudad:x.ciudad||'',contacto:x.contacto||'',notas:x.notas||'',condPago:x.condPago||'credito_30',limiteCredito:x.limiteCredito||'',emailFacturacion:x.emailFacturacion||'',telefonoCobranza:x.telefonoCobranza||'',emailCobranza:x.emailCobranza||'',listaId:x.listaId||'',horarioDesde:x.horarioDesde||'',horarioHasta:x.horarioHasta||'',diasRecepcion:x.diasRecepcion||'',zonaEntrega:x.zonaEntrega||'',vendedorId:x.vendedorId||'',grupoId:x.grupoId||'',envioMetodos:Array.isArray(x.envioMetodos)?x.envioMetodos:[],envioMetodoDefault:x.envioMetodoDefault||'',envioDestinoDefault:x.envioDestinoDefault||''});setEditId(x.id);setVista('form');};
   const filtered=items.filter(x=>
     (!q||x.nombre.toLowerCase().includes(q.toLowerCase())||(x.ciudad||'').toLowerCase().includes(q.toLowerCase())||(x.contacto||'').toLowerCase().includes(q.toLowerCase()))
     &&(filtro==='Todos'||x.tipo===filtro)
@@ -743,6 +745,15 @@ function ClientesTab(){
                     <option value="">Sin predeterminado (última usada)</option>
                     {opciones.map(m=> <option key={m.id} value={m.id}>{m.nombre}</option>)}
                   </select>
+                  {opciones.some(m=>m.tipo==='agencia') && (
+                    <div style={{marginTop:14}}>
+                      <label style={{fontSize:11,fontWeight:600,color:'#888',display:'block',marginBottom:4}}>DESTINO DE AGENCIA PREDETERMINADO</label>
+                      <div style={{fontSize:12,color:'#6a6a68',marginBottom:8}}>Localidad o sucursal a la que suele mandar por agencia. Aparece pre-cargado en el checkout. Igual lo puede cambiar.</div>
+                      <input value={form.envioDestinoDefault||''} onChange={e=>setForm(p=>({...p,envioDestinoDefault:e.target.value}))}
+                        placeholder="Ej: Agencia Central Maldonado"
+                        style={{width:'100%',maxWidth:320,padding:'9px 12px',border:'1px solid #e5e7eb',borderRadius:8,fontSize:13,color:'#374151',background:'#fff'}} />
+                    </div>
+                  )}
                 </div>
               );
             })()}

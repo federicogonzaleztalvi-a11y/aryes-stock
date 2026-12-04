@@ -119,6 +119,8 @@ export default async function handler(req, res) {
       envioMetodos: Array.isArray(cliente.envio_metodos) ? cliente.envio_metodos : [],
       // Método de envío pre-seleccionado por defecto en el checkout (lo carga la org en la ficha).
       envioMetodoDefault: cliente.envio_metodo_default || null,
+      // Destino de agencia pre-cargado (localidad/sucursal) para este cliente.
+      envioDestinoDefault: cliente.envio_destino_default || null,
       tel:       telClean,
       org,
     },

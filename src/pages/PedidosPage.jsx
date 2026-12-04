@@ -301,6 +301,23 @@ const PAISES = [
   { code: 'NI', label: 'NI', prefix: '505', flag: '🇳🇮' },
 ];
 
+// Formatea un teléfono guardado "crudo" (ej. "59894244655") a algo legible para el
+// cliente (ej. "094 244 655"). Tolera prefijo de país UY y cae a "+<dígitos>" si no reconoce.
+function fmtTel(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  if (!d) return '';
+  // UY con código de país (598 + 8 dígitos) → 0 + celular en grupos
+  if (d.startsWith('598') && d.length === 11) {
+    const n = d.slice(3);
+    return `0${n.slice(0, 2)} ${n.slice(2, 5)} ${n.slice(5)}`;
+  }
+  // UY sin código de país (8 dígitos, celular 9x) → 0 + grupos
+  if (d.length === 8 && d.startsWith('9')) {
+    return `0${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
+  }
+  return '+' + d;
+}
+
 function PhoneInput({ value, onChange, placeholder = '9X XXX XXX', style = {} }) {
   const [pais,   setPais]   = useState('UY');
   const [numero, setNumero] = useState('');
@@ -2759,6 +2776,12 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   useEffect(() => {
     if (envioMetodoId) { try { localStorage.setItem(envioLSKey, envioMetodoId); } catch { /* sin storage */ } }
   }, [envioMetodoId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Pre-cargar el destino de agencia predeterminado del cliente (lo carga la org en la
+  // ficha). Solo si el destino está vacío → nunca pisa lo que el comprador escribió.
+  useEffect(() => {
+    const d = session?.envioDestinoDefault;
+    if (d && !envioDestino.trim()) setEnvioDestino(d);
+  }, [session?.envioDestinoDefault]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cross-sell: productos que suelen pedirse JUNTO con lo que ya hay en el carrito.
   // Se arma desde la co-ocurrencia real de pedidos (coBuy). Si no alcanza para
@@ -3145,7 +3168,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
           <div style={{ padding: '16px 24px 4px' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: G, letterSpacing: .5, marginBottom: 6 }}>CLIENTE</div>
             <div style={{ fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>{session?.nombre || 'Cliente'}</div>
-            {session?.tel && <div style={{ fontSize: 12, color: '#6a6a68', marginTop: 2 }}>Tel: {session.tel}</div>}
+            {session?.tel && <div style={{ fontSize: 12, color: '#6a6a68', marginTop: 2 }}>Tel: {fmtTel(session.tel)}</div>}
           </div>
 
           {/* Entregar en — SOLO cuando la org no usa métodos de envío (entrega
@@ -4736,6 +4759,8 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
   // no cargó el catálogo (se cae a la copia cacheada de la sesión).
   const [catalogEnvioMetodos, setCatalogEnvioMetodos] = useState(null);
   const [catalogEnvioDefault, setCatalogEnvioDefault] = useState(null); // método de envío default por-cliente (fresco del catálogo)
+  const [catalogEnvioDestino, setCatalogEnvioDestino] = useState(null); // destino de agencia pre-cargado por-cliente
+  const [catalogClienteNombre, setCatalogClienteNombre] = useState(null); // nombre fresco del cliente (la sesión puede estar vieja)
   const [vista,    setVista]    = useState('catalogo');
   const [verTodoCatalogo, setVerTodoCatalogo] = useState(false); // vidriera: true = mostrar la grilla completa
   const [detalle,  setDetalle]  = useState(null); // producto abierto en la PDP (null = grilla)
@@ -5368,6 +5393,8 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       // que el checkout la use fresca sin disparar un re-render → otro loadCatalogo.
       if (Array.isArray(d.envioMetodos)) setCatalogEnvioMetodos(d.envioMetodos);
       if (typeof d.envioMetodoDefault !== 'undefined') setCatalogEnvioDefault(d.envioMetodoDefault);
+      if (typeof d.envioDestinoDefault !== 'undefined') setCatalogEnvioDestino(d.envioDestinoDefault);
+      if (d.clienteNombre) setCatalogClienteNombre(d.clienteNombre);
 
       // Sesión deslizante: el server pudo renovar expires_at (patrón Amazon/ML:
       // el cliente activo nunca se re-loguea). Deslizamos la copia local en
@@ -5788,7 +5815,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
     token: 'demo-token',
     tel: '099000000',
     org: 'demo',
-  } : session;
+  } : (session && catalogClienteNombre ? { ...session, nombre: catalogClienteNombre } : session);
   // Línea compacta en las cards (card estática, sin countdown; el countdown vivo
   // vive sólo en la PDP vía EntregaHint). entregaPortal ya se calculó arriba.
   const entregaCortaCard = entregaPortal.modo !== 'off' && entregaPortal.fecha
@@ -6782,7 +6809,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       )}
 
       {showCart && (
-        <CartDrawer carrito={carrito} items={items} session={{ ...session, ...(catalogEnvioMetodos ? { envioMetodos: catalogEnvioMetodos } : {}), envioMetodoDefault: (catalogEnvioDefault != null ? catalogEnvioDefault : session?.envioMetodoDefault) }} brandCfg={brandCfg} brandNombre={brandNombre}
+        <CartDrawer carrito={carrito} items={items} session={{ ...session, ...(catalogEnvioMetodos ? { envioMetodos: catalogEnvioMetodos } : {}), envioMetodoDefault: (catalogEnvioDefault != null ? catalogEnvioDefault : session?.envioMetodoDefault), envioDestinoDefault: (catalogEnvioDestino != null ? catalogEnvioDestino : session?.envioDestinoDefault), nombre: (catalogClienteNombre || session?.nombre) }} brandCfg={brandCfg} brandNombre={brandNombre}
           coBuy={coBuy} recommended={recommended} social={social}
           onAdd={(it, v) => addItem(it, v, 'carrito_mas')} onAddSugerido={(it) => addItem(it, undefined, 'carrito_sugerido')} onRemove={removeItem} onRemoveLine={removeLine}
           onClose={() => setShowCart(false)}

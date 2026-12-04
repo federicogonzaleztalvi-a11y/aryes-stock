@@ -315,6 +315,7 @@ export interface Cliente {
   listaId:          string | null;  // FK → PriceLista.id
   grupoId?:         string | null;  // FK → brandcfg.gruposCliente[].id (Fase A)
   envioMetodoDefault?: string;        // id del método de envío pre-seleccionado en el checkout del portal
+  envioDestinoDefault?: string;       // destino de agencia pre-cargado (localidad/sucursal) para el cliente
   lat:              number | null;   // geocoded latitude
   lng:              number | null;   // geocoded longitude
   geocodedAt:       string | null;   // ISO — when geocoding ran

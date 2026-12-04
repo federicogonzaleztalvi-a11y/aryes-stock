@@ -111,14 +111,18 @@ export default async function handler(req, res) {
     // así asignar/mover un cliente de grupo surte efecto en la próxima apertura.
     let envioMetodosEff = [];
     let envioMetodoDefaultEff = null;   // método pre-seleccionado por defecto (lo carga la org en la ficha)
+    let envioDestinoDefaultEff = null;  // destino de agencia pre-cargado (localidad/sucursal)
+    let clienteNombreEff = null;        // nombre FRESCO del cliente (la sesión puede estar vieja si lo editaron)
     if (clienteId) {
       try {
         const _cliR = await fetch(
-          `${SB_URL}/rest/v1/clients?id=eq.${encodeURIComponent(clienteId)}&select=envio_metodos,envio_metodo_default,grupo_id&limit=1`,
+          `${SB_URL}/rest/v1/clients?id=eq.${encodeURIComponent(clienteId)}&select=name,envio_metodos,envio_metodo_default,envio_destino_default,grupo_id&limit=1`,
           { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, Accept: 'application/json' } }
         );
         const _cli = _cliR.ok ? (await _cliR.json())[0] : null;
         envioMetodoDefaultEff = _cli?.envio_metodo_default || null;
+        envioDestinoDefaultEff = _cli?.envio_destino_default || null;
+        clienteNombreEff = _cli?.name || null;
         const _propios = Array.isArray(_cli?.envio_metodos) ? _cli.envio_metodos : [];
         if (_propios.length) {
           envioMetodosEff = _propios;                          // el cliente manda
@@ -416,6 +420,8 @@ export default async function handler(req, res) {
       currencySymbol: currencySymbolFromCfg(portalCfg),
       envioMetodos: envioMetodosEff,   // Fase A: métodos de envío efectivos (cliente > grupo)
       envioMetodoDefault: envioMetodoDefaultEff,   // método pre-seleccionado por defecto en el checkout
+      envioDestinoDefault: envioDestinoDefaultEff, // destino de agencia pre-cargado
+      clienteNombre: clienteNombreEff,             // nombre fresco (evita mostrar uno viejo si editaron la ficha)
 
       sessionExpiresAt,   // sesión deslizante: el cliente actualiza su copia local
     });
