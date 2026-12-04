@@ -545,7 +545,7 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
   // Genera orden de compra en PDF (uso interno) y adjunta. Si falla, el mail va igual.
   let attachments;
   try {
-    const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(clienteId || '') + '&select=name,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
+    const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(clienteId || '') + '&select=name,razon_social,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
     const cli = (cliRes.ok ? (await cliRes.json())[0] : null) || {};
     const ids = (items || []).map(i => i.id || i.productId || i.productoId).filter(Boolean);
     let baseMap = {};

@@ -124,7 +124,7 @@ async function buildPreviewPdf(session, items, notas, total, envioCosto = 0, env
   const hdr = { headers: { apikey: key, Authorization: 'Bearer ' + key, Accept: 'application/json' } };
   const orgRes = await fetch(SB_URL + '/rest/v1/organizations?id=eq.' + encodeURIComponent(session.org_id) + '&select=name', hdr);
   const empresa = (orgRes.ok ? (await orgRes.json())[0]?.name : '') || 'Pazque';
-  const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(session.cliente_id) + '&select=name,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
+  const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(session.cliente_id) + '&select=name,razon_social,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
   const cli = (cliRes.ok ? (await cliRes.json())[0] : null) || {};
   const ids = (items || []).map(i => i.id || i.productId).filter(Boolean);
   let baseMap = {};

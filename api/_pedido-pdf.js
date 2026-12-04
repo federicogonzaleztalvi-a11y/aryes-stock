@@ -50,10 +50,11 @@ export function generarOrdenPDF(data) {
         doc.font('Helvetica').fillColor(OSCURO).text(String(val));
         y += 14;
       };
+      fila('Razon social', c.razonSocial);
       fila('Codigo', c.codigo);
       fila('RUT', c.rut);
       const dir = [c.direccion, c.ciudad].filter(Boolean).join(', ');
-      fila('Direccion', dir);
+      fila('Direccion de entrega', dir);
       const hor = (c.horarioDesde && c.horarioHasta) ? (c.horarioDesde + ' a ' + c.horarioHasta) : '';
       fila('Horario de entrega', hor);
       fila('Zona', c.zonaEntrega);
@@ -81,20 +82,24 @@ export function generarOrdenPDF(data) {
         const base = Number(l.precioBase) || 0;
         const unit = Number(l.precioUnit) || 0;
         const dtoPct = base > 0 && unit < base ? Math.round((base - unit) / base * 100) : 0;
-        doc.fontSize(9).font('Helvetica').fillColor(OSCURO);
+        // Código ANTES de la descripción, en la misma línea: "<codigo>  Nombre".
+        // El código va en negrita gris y el nombre en oscuro; envuelven juntos
+        // dentro de la columna PRODUCTO (continued mantiene el flujo inline).
+        doc.fontSize(9);
         if (l.codigo) {
-          doc.fontSize(7).font('Helvetica').fillColor(GRIS).text(l.codigo, cols.prod, y, { width: 200 });
-          y += 9;
+          doc.font('Helvetica-Bold').fillColor(GRIS).text(l.codigo + '  ', cols.prod, y, { width: 200, continued: true });
+          doc.font('Helvetica').fillColor(OSCURO).text(l.nombre || '');
+        } else {
+          doc.font('Helvetica').fillColor(OSCURO).text(l.nombre || '', cols.prod, y, { width: 200 });
         }
-        doc.fontSize(9).font('Helvetica').fillColor(OSCURO);
-        doc.text(l.nombre || '', cols.prod, y, { width: 200 });
         doc.fillColor(GRIS).text((l.qty || 0) + ' ' + (l.unidad || ''), cols.cant, y, { width: 50, align: 'right' });
         doc.text(base ? money(sym, base) : '-', cols.base, y, { width: 60, align: 'right' });
         if (dtoPct > 0) doc.fillColor(VERDE).font('Helvetica-Bold').text('-' + dtoPct + '%', cols.dto, y, { width: 40, align: 'right' });
         else doc.fillColor(GRIS).font('Helvetica').text('-', cols.dto, y, { width: 40, align: 'right' });
         doc.fillColor(OSCURO).font('Helvetica').text(money(sym, unit), cols.unit, y, { width: 60, align: 'right' });
         doc.font('Helvetica-Bold').text(money(sym, l.subtotal), cols.sub, y, { width: 51, align: 'right' });
-        const h = doc.heightOfString(l.nombre || '', { width: 200 });
+        const txtLinea = (l.codigo ? l.codigo + '  ' : '') + (l.nombre || '');
+        const h = doc.heightOfString(txtLinea, { width: 200 });
         y += Math.max(h, 12) + 6;
       });
 

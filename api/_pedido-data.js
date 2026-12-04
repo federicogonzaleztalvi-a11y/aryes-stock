@@ -66,6 +66,7 @@ export function sumLineas(lineas) {
 export function mapClienteFiscal(cli = {}, fallbackNombre) {
   return {
     nombre: cli.name || fallbackNombre,
+    razonSocial: cli.razon_social,
     codigo: cli.codigo,
     rut: cli.rut,
     direccion: cli.address,
