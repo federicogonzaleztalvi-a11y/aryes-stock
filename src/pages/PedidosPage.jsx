@@ -3322,13 +3322,20 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                 // en UNA línea con "Cambiar". Expandido: la lista + el dato que ese
                 // método necesita (dirección para reparto, destino para agencia). Así
                 // "Entregar en" va pegado al método, no suelto arriba.
-                const expandido = editandoEnvio || !metodoSelEnvio || (esAgenciaEnvio && !envioDestino.trim());
+                // Expandido = la lista completa de métodos. Sólo cuando el comprador
+                // toca "Cambiar" o no hay ninguno elegido. Una agencia con destino
+                // vacío YA NO fuerza la lista: se colapsa igual y el destino se
+                // completa en un input inline (Opción 1), así siempre ves UN método.
+                const expandido = editandoEnvio || !metodoSelEnvio;
                 if (!expandido) {
                   const costoM = (esAgenciaEnvio && (metodoSelEnvio.cobro || 'factura') === 'factura') ? (Number(metodoSelEnvio.costo) || 0) : 0;
+                  // Subtítulo sólo para reparto (la dirección de entrega). En agencia
+                  // el destino se edita en el input de abajo, no lo duplicamos acá.
                   const destinoTxt = esPropioEnvio
                     ? (direccionSel ? `${direccionSel.label}${direccionSel.ciudad ? ', ' + direccionSel.ciudad : ''}` : '')
-                    : (esAgenciaEnvio ? envioDestino.trim() : '');
+                    : '';
                   return (
+                    <>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 13px', border: `1.5px solid ${G}`, borderRadius: 10, background: '#f6fdf9' }}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={G} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
                         <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>
@@ -3341,6 +3348,23 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                       </div>
                       <button type="button" onClick={() => setEditandoEnvio(true)} style={{ flexShrink: 0, fontSize: 13, fontWeight: 700, color: G, background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: SANS }}>Cambiar</button>
                     </div>
+                    {/* Agencia colapsada: el destino se completa acá mismo, sin abrir la
+                        lista. Borde verde mientras está vacío para marcar que falta. */}
+                    {esAgenciaEnvio && (
+                      <div style={{ marginTop: 10 }}>
+                        <input value={envioDestino} onChange={e => setEnvioDestino(e.target.value)}
+                          placeholder="Localidad / sucursal de destino"
+                          aria-label="Datos de envío: localidad o sucursal de destino"
+                          style={{ width: '100%', padding: '10px 12px', border: envioDestino.trim() ? '1px solid #e0e0d8' : `1.5px solid ${G}`, borderRadius: 8,
+                            fontSize: 16, fontFamily: SANS, boxSizing: 'border-box', outline: 'none', background: '#fafaf7' }} />
+                        {pagaEnDestino && (
+                          <div style={{ fontSize: 12, color: GRAY, marginTop: 6, fontFamily: SANS }}>
+                            El envío por {metodoSelEnvio.nombre} lo abonás al retirar en la agencia.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    </>
                   );
                 }
                 return (
