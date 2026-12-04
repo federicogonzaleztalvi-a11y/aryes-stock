@@ -2372,6 +2372,82 @@ const DIAS_SEMANA = [['Lun','Lun'],['Mar','Mar'],['Mié','Mié'],['Jue','Jue'],[
 // el reparto no pedía dirección ni aplicaba el mínimo para esos métodos viejos.
 const ES_REPARTO = (t) => t === 'propio' || t === 'reparto';
 
+// Autocompletado de dirección con Google Places API (New). La key viaja en el
+// bundle (VITE_), restringida por dominio en Google Cloud. Si no hay key, el campo
+// se comporta como un input normal (fallback sin romper nada). Al elegir una
+// sugerencia, trae los componentes de la dirección y rellena calle/ciudad/zona.
+const GMAPS_KEY = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_GOOGLE_MAPS_KEY) || '';
+const nuevoTokenGP = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+function DireccionAutocomplete({ value, placeholder, style, onText, onPick }) {
+  const [preds, setPreds] = useState([]);
+  const [open, setOpen] = useState(false);
+  const tokenRef = useRef(nuevoTokenGP());
+  const debRef = useRef(null);
+  const blurRef = useRef(null);
+  const buscar = (q) => {
+    clearTimeout(debRef.current);
+    if (!GMAPS_KEY || q.trim().length < 3) { setPreds([]); setOpen(false); return; }
+    debRef.current = setTimeout(() => {
+      fetch('https://places.googleapis.com/v1/places:autocomplete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GMAPS_KEY },
+        body: JSON.stringify({ input: q, includedRegionCodes: ['uy'], languageCode: 'es', sessionToken: tokenRef.current }),
+      })
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { const list = ((d && d.suggestions) || []).map(s => s.placePrediction).filter(Boolean); setPreds(list); setOpen(list.length > 0); })
+        .catch(() => { setPreds([]); setOpen(false); });
+    }, 250);
+  };
+  const elegir = (pred) => {
+    setOpen(false);
+    const texto = (pred.text && pred.text.text) || '';
+    if (texto) onText(texto);
+    if (!GMAPS_KEY || !pred.placeId) { tokenRef.current = nuevoTokenGP(); return; }
+    fetch(`https://places.googleapis.com/v1/places/${pred.placeId}?languageCode=es&sessionToken=${tokenRef.current}`, {
+      headers: { 'X-Goog-Api-Key': GMAPS_KEY, 'X-Goog-FieldMask': 'addressComponents,shortFormattedAddress' },
+    })
+      .then(r => r.ok ? r.json() : null)
+      .then(p => {
+        if (!p) return;
+        const comp = (t) => { const c = (p.addressComponents || []).find(a => (a.types || []).includes(t)); return c ? c.longText : ''; };
+        const calle = [comp('route'), comp('street_number')].filter(Boolean).join(' ') || p.shortFormattedAddress || texto;
+        const ciudad = comp('locality') || comp('administrative_area_level_2') || comp('postal_town') || '';
+        const zona = comp('sublocality') || comp('sublocality_level_1') || comp('neighborhood') || '';
+        onPick({ address: calle, ciudad, zona });
+      })
+      .catch(() => {})
+      .finally(() => { tokenRef.current = nuevoTokenGP(); });
+  };
+  return (
+    <div style={{ position: 'relative' }}>
+      <input value={value || ''} autoComplete="off" placeholder={placeholder} style={style}
+        onChange={e => { onText(e.target.value); buscar(e.target.value); }}
+        onFocus={() => { if (preds.length) setOpen(true); }}
+        onBlur={() => { clearTimeout(blurRef.current); blurRef.current = setTimeout(() => setOpen(false), 150); }} />
+      {open && preds.length > 0 && (
+        <div style={{ position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4, background: '#fff', border: '1px solid #e0e0d8', borderRadius: 10, boxShadow: '0 6px 18px rgba(0,0,0,.1)', zIndex: 30, overflow: 'hidden' }}>
+          {preds.slice(0, 5).map((pr, i) => {
+            const main = (pr.structuredFormat && pr.structuredFormat.mainText && pr.structuredFormat.mainText.text) || (pr.text && pr.text.text) || '';
+            const sec = (pr.structuredFormat && pr.structuredFormat.secondaryText && pr.structuredFormat.secondaryText.text) || '';
+            return (
+              <button key={pr.placeId || i} type="button" onMouseDown={e => { e.preventDefault(); elegir(pr); }}
+                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '10px 12px', background: 'none', border: 'none', borderTop: i ? '1px solid #f0f0ec' : 'none', cursor: 'pointer', fontFamily: SANS }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={G} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 2 }}>
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>
+                </svg>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: 14, color: '#1a1a18', display: 'block' }}>{main}</span>
+                  {sec && <span style={{ fontSize: 12, color: '#9a9a98', display: 'block' }}>{sec}</span>}
+                </span>
+              </button>
+            );
+          })}
+          <div style={{ fontSize: 10, color: '#b4b2a9', textAlign: 'right', padding: '3px 10px 5px' }}>Sugerencias de Google</div>
+        </div>
+      )}
+    </div>
+  );
+}
 function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut, onElegirModo }) {
   const [abierto, setAbierto] = useState(!!autoAbrir);
   const [verMas, setVerMas] = useState(false);
@@ -2424,7 +2500,16 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut
               <input value={p.contacto || ''} onChange={e => onCampo('contacto', e.target.value)} style={{ ...inp, ...faltante(p.contacto) }} placeholder="Tu nombre" /></div>
           )}
           <div><label style={lbl}>Dirección de entrega {star}</label>
-            <input value={p.address || ''} onChange={e => { onCampo('address', e.target.value); if (fiscalIgual) onCampo('direccion_fiscal', e.target.value); }} style={{ ...inp, ...faltante(p.address) }} placeholder="Calle, número, esquina" /></div>
+            <DireccionAutocomplete
+              value={p.address}
+              placeholder="Calle, número, esquina"
+              style={{ ...inp, ...faltante(p.address) }}
+              onText={(v) => { onCampo('address', v); if (fiscalIgual) onCampo('direccion_fiscal', v); }}
+              onPick={({ address, ciudad, zona }) => {
+                onCampo('address', address); if (fiscalIgual) onCampo('direccion_fiscal', address);
+                if (ciudad) onCampo('ciudad', ciudad);
+                if (zona && !(p.zona_entrega && p.zona_entrega.trim())) onCampo('zona_entrega', zona);
+              }} /></div>
           <div style={{ display: 'flex', gap: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}><label style={lbl}>Ciudad {star}</label>
               <input value={p.ciudad || ''} onChange={e => onCampo('ciudad', e.target.value)} style={{ ...inp, ...faltante(p.ciudad) }} placeholder="Ciudad" /></div>
