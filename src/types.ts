@@ -314,6 +314,7 @@ export interface Cliente {
   limiteCredito:    string;
   listaId:          string | null;  // FK → PriceLista.id
   grupoId?:         string | null;  // FK → brandcfg.gruposCliente[].id (Fase A)
+  envioMetodoDefault?: string;        // id del método de envío pre-seleccionado en el checkout del portal
   lat:              number | null;   // geocoded latitude
   lng:              number | null;   // geocoded longitude
   geocodedAt:       string | null;   // ISO — when geocoding ran

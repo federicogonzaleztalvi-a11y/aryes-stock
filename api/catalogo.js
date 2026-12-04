@@ -110,13 +110,15 @@ export default async function handler(req, res) {
     // (ve todos) → nunca rompe el checkout. El front lo usa fresco en cada carga,
     // así asignar/mover un cliente de grupo surte efecto en la próxima apertura.
     let envioMetodosEff = [];
+    let envioMetodoDefaultEff = null;   // método pre-seleccionado por defecto (lo carga la org en la ficha)
     if (clienteId) {
       try {
         const _cliR = await fetch(
-          `${SB_URL}/rest/v1/clients?id=eq.${encodeURIComponent(clienteId)}&select=envio_metodos,grupo_id&limit=1`,
+          `${SB_URL}/rest/v1/clients?id=eq.${encodeURIComponent(clienteId)}&select=envio_metodos,envio_metodo_default,grupo_id&limit=1`,
           { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, Accept: 'application/json' } }
         );
         const _cli = _cliR.ok ? (await _cliR.json())[0] : null;
+        envioMetodoDefaultEff = _cli?.envio_metodo_default || null;
         const _propios = Array.isArray(_cli?.envio_metodos) ? _cli.envio_metodos : [];
         if (_propios.length) {
           envioMetodosEff = _propios;                          // el cliente manda
@@ -413,6 +415,8 @@ export default async function handler(req, res) {
       portalCfg,
       currencySymbol: currencySymbolFromCfg(portalCfg),
       envioMetodos: envioMetodosEff,   // Fase A: métodos de envío efectivos (cliente > grupo)
+      envioMetodoDefault: envioMetodoDefaultEff,   // método pre-seleccionado por defecto en el checkout
+
       sessionExpiresAt,   // sesión deslizante: el cliente actualiza su copia local
     });
 

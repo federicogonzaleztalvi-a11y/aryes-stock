@@ -117,6 +117,8 @@ export default async function handler(req, res) {
       zona:      cliente.zona_entrega || null,
       // Métodos de envío habilitados para este cliente (ids). Vacío = ve todos.
       envioMetodos: Array.isArray(cliente.envio_metodos) ? cliente.envio_metodos : [],
+      // Método de envío pre-seleccionado por defecto en el checkout (lo carga la org en la ficha).
+      envioMetodoDefault: cliente.envio_metodo_default || null,
       tel:       telClean,
       org,
     },

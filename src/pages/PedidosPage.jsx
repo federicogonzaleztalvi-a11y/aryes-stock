@@ -2746,6 +2746,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
     // elegido quedó fuera (ej: el reparto se ocultó al bajar del mínimo), elegimos
     // uno válido para no quedar con una selección fantasma.
     if (envioMetodoId && metodosEnvio.find(m => m.id === envioMetodoId)) return;
+    // Prioridad: 1) método default del cliente (lo carga la org en la ficha, junto al RUT)
+    // → es lo que el comprador ve pre-seleccionado. 2) última usada (localStorage).
+    // 3) la 1ª de la lista. Siempre validando que siga disponible para este cliente.
+    const pref = session?.envioMetodoDefault;
+    if (pref && metodosEnvio.find(m => m.id === pref)) { setEnvioMetodoId(pref); return; }
     let saved = '';
     try { saved = localStorage.getItem(envioLSKey) || ''; } catch { /* sin storage */ }
     if (saved && metodosEnvio.find(m => m.id === saved)) setEnvioMetodoId(saved);
@@ -4706,6 +4711,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
   // server en cada carga de catálogo. Se usa fresco en el checkout; null = todavía
   // no cargó el catálogo (se cae a la copia cacheada de la sesión).
   const [catalogEnvioMetodos, setCatalogEnvioMetodos] = useState(null);
+  const [catalogEnvioDefault, setCatalogEnvioDefault] = useState(null); // método de envío default por-cliente (fresco del catálogo)
   const [vista,    setVista]    = useState('catalogo');
   const [verTodoCatalogo, setVerTodoCatalogo] = useState(false); // vidriera: true = mostrar la grilla completa
   const [detalle,  setDetalle]  = useState(null); // producto abierto en la PDP (null = grilla)
@@ -5337,6 +5343,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       // efectiva de métodos de envío. La guardamos aparte (no en la sesión) para
       // que el checkout la use fresca sin disparar un re-render → otro loadCatalogo.
       if (Array.isArray(d.envioMetodos)) setCatalogEnvioMetodos(d.envioMetodos);
+      if (typeof d.envioMetodoDefault !== 'undefined') setCatalogEnvioDefault(d.envioMetodoDefault);
 
       // Sesión deslizante: el server pudo renovar expires_at (patrón Amazon/ML:
       // el cliente activo nunca se re-loguea). Deslizamos la copia local en
@@ -6751,7 +6758,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       )}
 
       {showCart && (
-        <CartDrawer carrito={carrito} items={items} session={catalogEnvioMetodos ? { ...session, envioMetodos: catalogEnvioMetodos } : session} brandCfg={brandCfg} brandNombre={brandNombre}
+        <CartDrawer carrito={carrito} items={items} session={{ ...session, ...(catalogEnvioMetodos ? { envioMetodos: catalogEnvioMetodos } : {}), envioMetodoDefault: (catalogEnvioDefault != null ? catalogEnvioDefault : session?.envioMetodoDefault) }} brandCfg={brandCfg} brandNombre={brandNombre}
           coBuy={coBuy} recommended={recommended} social={social}
           onAdd={(it, v) => addItem(it, v, 'carrito_mas')} onAddSugerido={(it) => addItem(it, undefined, 'carrito_sugerido')} onRemove={removeItem} onRemoveLine={removeLine}
           onClose={() => setShowCart(false)}
