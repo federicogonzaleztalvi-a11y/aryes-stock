@@ -2596,7 +2596,12 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   // de quedar deshabilitado al pie mientras el bloqueo vive escondido más arriba.
   const datosSecRef = useRef(null);
   const envioSecRef = useRef(null);
+  const previewScrollRef = useRef(null);
   const irASeccion = (ref) => { const el = ref?.current; if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  // Al cambiar de paso del checkout (Datos ↔ Confirmar) el contenido cambia pero
+  // el scroll del modal se quedaba donde estaba (podías caer a mitad de página).
+  // Lo llevamos arriba para que cada paso arranque desde su encabezado.
+  useEffect(() => { previewScrollRef.current?.scrollTo?.({ top: 0 }); }, [pasoRevisar]);
   const [emailOpen,   setEmailOpen]   = useState(false);
   const [emailAddr,   setEmailAddr]   = useState('');
   // Avisos push del estado del pedido (modelo Amazon). 'idle' → ofrecer; 'ok' →
@@ -3064,7 +3069,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
           {/* Cuerpo scrolleable: todo el documento. El footer con "Confirmar
               pedido" queda fijo abajo (patrón Amazon: la acción primaria siempre
               visible, sin obligar a scrollear hasta el final para confirmar). */}
-          <div style={{ overflowY: 'auto', flexShrink: 1 }}>
+          <div ref={previewScrollRef} style={{ overflowY: 'auto', flexShrink: 1 }}>
           {/* Cabecera documento */}
           <div style={{ padding: '24px 24px 18px', borderBottom: `2px solid ${G}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
