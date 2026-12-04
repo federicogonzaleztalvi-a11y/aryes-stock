@@ -3804,38 +3804,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
           </button>
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px 20px' }}>
-          {/* Sugeridos — arriba de todo: se ven apenas se abre el carrito, sin
-              scrollear. Antes estaban fijos sobre el total y le robaban lugar a las
-              notas; ahora viven en el flujo natural del scroll, al tope. */}
-          {sugeridos.length > 0 && (
-            <div style={{ marginBottom: 14, paddingBottom: 12, borderBottom: '1px solid #f0ede8' }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: '#1a1a18', marginBottom: 8 }}>
-                Quienes pidieron esto también sumaron
-              </div>
-              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
-                {sugeridos.map(p => (
-                  <div key={p.id} style={{ flex: '0 0 116px', width: 116, border: '1px solid #ececec',
-                    borderRadius: 10, padding: 8, display: 'flex', flexDirection: 'column', gap: 5, background: '#fff' }}>
-                    <div style={{ fontSize: 11, fontWeight: 600, color: '#1a1a18', lineHeight: 1.25,
-                      display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden', minHeight: 27 }}>
-                      {p.nombre}
-                    </div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: G }}>{fmt.price(p.precio)}</div>
-                    <button onClick={() => onAddSugerido && onAddSugerido(p)} aria-label={`Agregar ${p.nombre}`} style={{
-                      marginTop: 'auto', padding: '6px 0', background: G, color: '#fff', border: 'none',
-                      borderRadius: 7, fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: SANS }}>
-                      + Agregar
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
           {/* Estado vacío (patrón Amazon/Shopify): un carrito sin productos no debe
               verse como una pantalla rota. Ícono tenue + mensaje + CTA para volver
-              al catálogo. Sólo cuando no hay líneas (los sugeridos pueden seguir
-              apareciendo arriba para invitar a sumar algo). */}
+              al catálogo. Las sugerencias NO van acá arriba: viven DEBAJO de las
+              líneas del pedido (ver bloque "sumar algo más") para que no se
+              confundan con lo que el cliente ya agregó. */}
           {lineas.length === 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
               textAlign: 'center', padding: '48px 20px 40px', gap: 12 }}>
@@ -3944,6 +3917,38 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               )}
             </div>
           ))}
+          {/* Sugeridos — DEBAJO de las líneas del pedido y separados con borde +
+              subtítulo "no están en tu pedido". Eric reportó que arriba se
+              confundían con lo pedido; acá quedan como un "¿sumás algo más?"
+              claramente aparte, sin robarle protagonismo al pedido real. */}
+          {sugeridos.length > 0 && lineas.length > 0 && (
+            <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px dashed #e2e2dc' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#1a1a18' }}>
+                ¿Sumás algo más antes de terminar?
+              </div>
+              <div style={{ fontSize: 10.5, color: '#9a9a98', marginTop: 1, marginBottom: 9 }}>
+                Sugerencias — no están en tu pedido
+              </div>
+              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                {sugeridos.map(p => (
+                  <div key={p.id} style={{ flex: '0 0 116px', width: 116, border: '1px solid #ececec',
+                    borderRadius: 10, padding: 8, display: 'flex', flexDirection: 'column', gap: 5, background: '#fafaf7' }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: '#1a1a18', lineHeight: 1.25,
+                      display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden', minHeight: 27 }}>
+                      {p.nombre}
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: G }}>{fmt.price(p.precio)}</div>
+                    <button onClick={() => onAddSugerido && onAddSugerido(p)} aria-label={`Agregar ${p.nombre}`} style={{
+                      marginTop: 'auto', padding: '6px 0', background: G, color: '#fff', border: 'none',
+                      borderRadius: 7, fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: SANS }}>
+                      + Agregar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         {lineas.length > 0 && (
         <div style={{ padding: '16px 20px', borderTop: '1px solid #f0ede8' }}>
