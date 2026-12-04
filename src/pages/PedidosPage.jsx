@@ -2392,7 +2392,7 @@ function DatosClienteBlock({ perfil, onCampo, nucleoCompleto, autoAbrir, modoRut
     <div style={{ margin: '0 24px 16px', border: '1px solid #ececec', borderRadius: 14, background: '#fcfcfb' }}>
       <button onClick={() => setAbierto(a => !a)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'none', border: 'none', padding: '14px 16px', cursor: 'pointer', fontFamily: SANS }}>
         <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18' }}>{sinRut ? 'Tus datos de entrega' : 'Datos de facturación y entrega'}</span>
-        <span style={{ fontSize: 12, fontWeight: 600, color: nucleoCompleto ? '#059669' : '#d97706' }}>{nucleoCompleto ? '✓ Completos' : 'Faltan datos'} {abierto ? '▲' : '▼'}</span>
+        <span style={{ fontSize: 12, fontWeight: 600, color: nucleoCompleto ? '#059669' : '#d97706' }}>{nucleoCompleto ? '✓ Completos' : 'Requeridos'} {abierto ? '▲' : '▼'}</span>
       </button>
       {abierto && (
         <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -2542,9 +2542,10 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
     ? !!(perfil && perfil.contacto && perfil.address && perfil.ciudad)
     : !!(perfil && perfil.razon_social && perfil.rut && perfil.address && perfil.ciudad && perfil.contacto);
   const datosIncompletos = !isDemo && !!session?.token && !nucleoCompleto;
-  // Sólo BLOQUEAMOS a clientes nuevos (sin pedidos previos). Los establecidos ven
-  // el formulario como opcional pero nunca se les bloquea el pedido.
-  const bloqueaDatos = datosIncompletos && !tienePedidos;
+  // El núcleo fiscal (RUT + razón social, o mínimos de envío para consumo final) es
+  // obligatorio para poder facturar. Bloqueamos a TODOS los compradores sin datos,
+  // nuevos y establecidos por igual — no es una alarma opcional, es un paso del pedido.
+  const bloqueaDatos = datosIncompletos;
 
   // La clave puede ser "id" (producto simple) o "id::variantId" (con variante).
   // Resolvemos el producto base y, si hay variante, anexamos su etiqueta al nombre
@@ -3121,7 +3122,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               oculto como antes. */}
           {!isDemo && session?.token && perfil !== null && (!nucleoCompleto || perfilDirty) && (
             <div ref={datosSecRef}>
-            <DatosClienteBlock perfil={perfil} onCampo={setPerfilCampo} nucleoCompleto={nucleoCompleto} autoAbrir={!tienePedidos} modoRut={modoRut} onElegirModo={setModoElegido} />
+            <DatosClienteBlock perfil={perfil} onCampo={setPerfilCampo} nucleoCompleto={nucleoCompleto} autoAbrir={!nucleoCompleto} modoRut={modoRut} onElegirModo={setModoElegido} />
             </div>
           )}
 
