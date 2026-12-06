@@ -31,6 +31,21 @@ const ENABLED     = process.env.DATA_GUARDIAN_ENABLED !== 'false';
 const TO_EMAIL    = process.env.DATA_GUARDIAN_EMAIL || process.env.OWNER_EMAIL
                  || process.env.ALERT_EMAIL || 'federico@pazque.com';
 
+// Chequeos que NO generan aviso al founder (decisión 2026-12-06): son HIGIENE DE
+// CATÁLOGO de un distribuidor (datos muertos/incompletos de UNA org), no "Pazque
+// como plataforma está rota". Que a Eric le falten precios o tenga filas muertas
+// NO es algo roto ni le incumbe al founder; es tarea del distribuidor, no de la
+// casilla de Federico. La función pazque_data_health() los sigue calculando (por
+// si se quieren consultar a mano); acá sólo los filtramos ANTES de decidir el mail.
+// Denylist (no allowlist) a propósito: un chequeo NUEVO avisa por default, así no
+// se esconde un problema real de plataforma por olvidarse de sumarlo.
+const SILENCED_CHECKS = new Set([
+  'pli_prod_falta', // Precios de lista sin producto (filas muertas de precios)
+  'prod_sin_org',   // Productos sin organización (basura de importación)
+  'cli_duplicados', // Clientes duplicados en una org (limpieza del CRM del distribuidor)
+  'cli_lista_rota', // Cliente con lista de precios inexistente (config de precios por-org; cae a precio base por fallback)
+]);
+
 // Metadatos de severidad: color del badge + orden. 'critico' primero.
 const SEV = {
   critico: { label: 'CRÍTICO', bg: '#fef2f2', fg: '#b91c1c', rank: 1 },
@@ -136,10 +151,14 @@ export default async function handler(req, res) {
   }
 
   const hallazgos = Array.isArray(data?.hallazgos) ? data.hallazgos : [];
+  // Sólo los de PLATAFORMA generan aviso; los de higiene de catálogo se silencian
+  // (ver SILENCED_CHECKS arriba). La función ya calculó todo; acá filtramos el mail.
+  const alertables = hallazgos.filter(h => !SILENCED_CHECKS.has(h.check));
+  const silenciados = hallazgos.filter(h => SILENCED_CHECKS.has(h.check));
 
-  if (hallazgos.length) {
+  if (alertables.length) {
     try {
-      await sendEmail({ to: TO_EMAIL, ...buildEmail(data) });
+      await sendEmail({ to: TO_EMAIL, ...buildEmail({ ...data, hallazgos: alertables }) });
     } catch (e) {
       console.error('[cron-data-guardian] no se pudo enviar el aviso:', e.message);
     }
@@ -150,7 +169,8 @@ export default async function handler(req, res) {
     generado: data?.generado || null,
     hallazgos: hallazgos.length,
     registros: hallazgos.reduce((s, h) => s + (Number(h.n) || 0), 0),
-    emailed: hallazgos.length > 0,
-    resumen: hallazgos.map(h => ({ check: h.check, severidad: h.severidad, n: h.n })),
+    emailed: alertables.length > 0,
+    alertables: alertables.map(h => ({ check: h.check, severidad: h.severidad, n: h.n })),
+    silenciados: silenciados.map(h => ({ check: h.check, severidad: h.severidad, n: h.n })),
   });
 }
