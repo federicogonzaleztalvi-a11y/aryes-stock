@@ -412,6 +412,7 @@ export default function SalesInsights({ isAdmin, page }) {
   const [err, setErr] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [filtroClase, setFiltroClase] = useState('');
+  const [busq, setBusq] = useState('');                // buscador de clientes
   const [filtroKpi, setFiltroKpi] = useState('');       // '' | activos | crecen | decrecen | perdidos | nuevos
   const [canal, setCanal] = useState('');              // '' = todos · 'mercado' · 'portal'
   const [corte, setCorte] = useState('');              // '' = último mes completo
@@ -611,6 +612,15 @@ export default function SalesInsights({ isAdmin, page }) {
   const kpi = overview?.kpi;
   const ranking = overview?.ranking || [];
   const activosCount = ranking.filter((x) => x.ventas12 > 0).length;
+  // Buscador: por nombre o razón social, sin importar mayúsculas ni tildes. Busca en
+  // TODA la cartera (ignora clase/KPI) y muestra hasta 8 coincidencias; tocar una
+  // abre la ficha del cliente.
+  const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const busqN = norm(busq).trim();
+  const busqPalabras = busqN ? busqN.split(/\s+/) : [];
+  const busqHits = busqPalabras.length
+    ? ranking.filter((x) => { const h = norm((x.nombre || '') + ' ' + x.rs); return busqPalabras.every((w) => h.includes(w)); })
+    : [];
   const rankFiltered = ranking.filter((x) =>
     (!filtroClase || x.clase === filtroClase) &&
     (!filtroKpi || KPI_DEF[filtroKpi].pred(x)));
@@ -756,6 +766,45 @@ export default function SalesInsights({ isAdmin, page }) {
               <button type="button" onClick={() => { setLoadErr(false); loadStatus(); loadOverview(canal, corte, rango, vendedor); }}
                 style={{ background: 'none', border: 'none', padding: 0, color: '#b45309', textDecoration: 'underline', cursor: 'pointer', fontSize: 11 }}>Reintentar</button>
             </span>
+          )}
+        </div>
+      )}
+
+      {isOpen && status && overview && (
+        <div style={{ position: 'relative', marginTop: 12, maxWidth: 420 }}>
+          <input type="search" value={busq} onChange={(e) => setBusq(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setBusq('');
+              if (e.key === 'Enter' && busqHits.length) { abrirFicha(busqHits[0].rs); setBusq(''); }
+            }}
+            placeholder="Buscar un cliente…" aria-label="Buscar un cliente"
+            style={{ width: '100%', boxSizing: 'border-box', fontSize: 13, padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', background: '#fff', color: '#1a1a1a', outline: 'none' }} />
+          {busqN && (
+            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, boxShadow: '0 8px 24px rgba(0,0,0,.10)', zIndex: 20, overflow: 'hidden' }}>
+              {busqHits.slice(0, 8).map((x) => {
+                const delta = x.ventas0 > 0 ? ((x.ventas12 - x.ventas0) / x.ventas0) * 100 : null;
+                const col = delta == null ? '#9a9a98' : delta >= 0 ? '#059669' : '#dc2626';
+                return (
+                  <button type="button" key={x.rs} onClick={() => { abrirFicha(x.rs); setBusq(''); }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = '#fafafa'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = '#fff'; }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '8px 12px', background: '#fff', border: 'none', borderTop: '1px solid #f4f4f2', cursor: 'pointer', fontSize: 12 }}>
+                    <span style={{ background: CLASE_COLOR[x.clase] || '#9ca3af', color: '#fff', fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 10 }}>{x.clase}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontWeight: 600, color: '#1a1a1a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.nombre || x.rs}</span>
+                      <span style={{ display: 'block', fontSize: 10, color: '#9a9a98' }}>Puesto {x.puesto} · {fmtMoney(x.ventas12)}</span>
+                    </span>
+                    <span style={{ fontWeight: 700, color: col }}>{delta == null ? (x.ventas12 > 0 ? 'nuevo' : '—') : (delta >= 0 ? '+' : '') + delta.toFixed(0) + '%'}</span>
+                  </button>
+                );
+              })}
+              {busqHits.length === 0 && (
+                <div style={{ padding: '10px 12px', fontSize: 12, color: '#9a9a98' }}>Ningún cliente coincide con “{busq.trim()}”.</div>
+              )}
+              {busqHits.length > 8 && (
+                <div style={{ padding: '7px 12px', fontSize: 11, color: '#9a9a98', borderTop: '1px solid #f4f4f2' }}>{busqHits.length - 8} más · seguí escribiendo para afinar</div>
+              )}
+            </div>
           )}
         </div>
       )}
