@@ -447,7 +447,12 @@ function LoginStep({ onLogin, onBack, startLead }) {
     let cancelled = false;
     (async () => {
       try {
-        const m = await fetch('/api/manifest').then(r => r.json());
+        // Con ?org= en la URL (pazque.com/pedidos?org=...) el host no identifica a la
+        // distribuidora: hay que pasarle el org al manifest, si no devuelve el fallback
+        // Pazque y el login queda con el ícono genérico. En dominio custom ORG todavía
+        // es el hostname (tiene punto) → no se manda y el manifest resuelve por Host.
+        const orgQ = ORG && !ORG.includes('.') ? `?org=${encodeURIComponent(ORG)}` : '';
+        const m = await fetch(`/api/manifest${orgQ}`).then(r => r.json());
         const src = m?.icons?.[0]?.src;
         if (!cancelled && src && !src.includes('pazque-logo')) setBrandLogo(src);
         // Nombre de marca para el banner de instalar app (si no es el fallback Pazque).
@@ -524,9 +529,10 @@ function LoginStep({ onLogin, onBack, startLead }) {
       <div style={{ width: '100%', maxWidth: 380 }}>
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
           {brandLogo ? (
-            <img src={brandLogo} alt="Logo"
-              style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'contain',
-                background: '#fff', margin: '0 auto 14px', display: 'block' }} />
+            <img src={brandLogo} alt={brandName || 'Logo'}
+              style={{ width: 76, height: 76, borderRadius: 18, objectFit: 'contain',
+                background: '#fff', margin: '0 auto 16px', display: 'block',
+                boxShadow: '0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.06)' }} />
           ) : (
             <div style={{ width: 48, height: 48, background: G, borderRadius: 12,
               display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>
