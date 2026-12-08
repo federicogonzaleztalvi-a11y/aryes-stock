@@ -43,20 +43,67 @@ async function resolveAdmin(req) {
 // Trae TODAS las filas de sales_lines de la org (paginado), con las columnas pedidas.
 async function fetchAll(org, select, extra = '') {
   const svcH = { apikey: SB_SVC, Authorization: 'Bearer ' + SB_SVC, Accept: 'application/json' };
-  const out = [];
-  let from = 0;
-  for (;;) {
-    const r = await fetch(
-      `${SB_URL}/rest/v1/sales_lines?org_id=eq.${encodeURIComponent(org)}${extra}&select=${select}&order=fecha.asc`,
-      { headers: { ...svcH, Range: `${from}-${from + PAGE - 1}`, 'Range-Unit': 'items' } }
-    );
+  // Orden estable (fecha + id) para que las páginas no se pisen ni salteen filas.
+  const url = `${SB_URL}/rest/v1/sales_lines?org_id=eq.${encodeURIComponent(org)}${extra}&select=${select}&order=fecha.asc,id.asc`;
+  const page = async (from, withCount) => {
+    const r = await fetch(url, { headers: {
+      ...svcH, Range: `${from}-${from + PAGE - 1}`, 'Range-Unit': 'items',
+      ...(withCount ? { Prefer: 'count=exact' } : {}),
+    } });
     if (!r.ok) throw new Error(await r.text());
-    const rows = await r.json();
-    out.push(...rows);
-    if (rows.length < PAGE) break;
-    from += PAGE;
+    return { rows: await r.json(), total: Number(String(r.headers.get('content-range') || '').split('/')[1]) };
+  };
+  // 1ª página con el total; el resto se pide EN PARALELO (de a 8) en vez de una
+  // tras otra. Con 30 mil líneas eran ~31 idas y vueltas en serie: lento y al borde
+  // del timeout. El orden final se respeta porque cada página va a su lugar.
+  const first = await page(0, true);
+  if (first.rows.length < PAGE) return first.rows;
+  if (!(first.total > 0)) {
+    // Sin total (no debería pasar): caemos al paginado secuencial de siempre.
+    const out = first.rows.slice();
+    for (let from = PAGE; ; from += PAGE) {
+      const { rows } = await page(from, false);
+      out.push(...rows);
+      if (rows.length < PAGE) break;
+    }
+    return out;
   }
+  const starts = [];
+  for (let from = PAGE; from < first.total; from += PAGE) starts.push(from);
+  const pages = new Array(starts.length);
+  for (let i = 0; i < starts.length; i += 8) {
+    await Promise.all(starts.slice(i, i + 8).map(async (from, k) => { pages[i + k] = (await page(from, false)).rows; }));
+  }
+  const out = first.rows.slice();
+  for (const rows of pages) out.push(...rows);
   return out;
+}
+
+// Caché en memoria del informe de Mercado por org. El panel pide status + overview
+// (+ cada cambio de filtro) y cada uno bajaba TODAS las líneas de nuevo. Guardamos
+// las filas mientras la función siga tibia y las reusamos SOLO si la "versión" de
+// la tabla no cambió (cantidad de líneas + última carga): una consulta liviana.
+// Si se reimporta el Excel, la versión cambia y se vuelve a leer todo.
+const SELECT_MERCADO = 'fecha,razon_social,nombre,familia,producto,importe,cantidad,canal';
+const _mercadoCache = new Map();   // org → { ver, rows }
+async function mercadoVersion(org) {
+  try {
+    const r = await fetch(
+      `${SB_URL}/rest/v1/sales_lines?org_id=eq.${encodeURIComponent(org)}&select=created_at&order=created_at.desc&limit=1`,
+      { headers: { apikey: SB_SVC, Authorization: 'Bearer ' + SB_SVC, Accept: 'application/json', Prefer: 'count=exact' } }
+    );
+    if (!r.ok) return null;
+    const last = (await r.json())?.[0]?.created_at || '';
+    return String(r.headers.get('content-range') || '').split('/')[1] + '|' + last;
+  } catch { return null; }
+}
+async function fetchMercado(org) {
+  const ver = await mercadoVersion(org);
+  const hit = _mercadoCache.get(org);
+  if (ver && hit && hit.ver === ver) return hit.rows;
+  const rows = await fetchAll(org, SELECT_MERCADO);
+  if (ver) _mercadoCache.set(org, { ver, rows });
+  return rows;
 }
 
 // Explota los pedidos del portal (tabla `ventas`) a filas con la misma forma que
@@ -138,15 +185,14 @@ async function fetchPortalRows(org) {
 //   (sin canal)     → ambos, con el dedup anti-doble-conteo
 async function loadRows(org, canal = '') {
   if (canal === 'mercado') {
-    return fetchAll(org, 'fecha,razon_social,nombre,familia,producto,importe,cantidad,canal');
+    return fetchMercado(org);
   }
   if (canal === 'portal') {
     const portal = await fetchPortalRows(org);
     portal.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
     return portal;
   }
-  const mercado = await fetchAll(org, 'fecha,razon_social,nombre,familia,producto,importe,cantidad,canal');
-  const portal = await fetchPortalRows(org);
+  const [mercado, portal] = await Promise.all([fetchMercado(org), fetchPortalRows(org)]);
   if (!portal.length) return mercado;
   const mercadoMax = mercado.reduce((m, r) => (r.fecha > m ? r.fecha : m), '');
   const extra = mercadoMax ? portal.filter(r => r.fecha > mercadoMax) : portal;
@@ -205,7 +251,15 @@ async function fetchVendorLabels(org) {
 
 // ── helpers de fecha (todo en UTC, fechas 'YYYY-MM-DD') ──
 const ymd  = (d) => d.toISOString().slice(0, 10);
-const addMonths = (d, n) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + n); return x; };
+// Suma meses SIN desbordar: 30/nov − 9 meses es 28/feb, no "30/feb" → 2/mar (eso
+// salteaba febrero en el gráfico mensual y corría las ventanas). Si la fecha es fin
+// de mes, el resultado también es fin de mes; si no, se topea al último día.
+const addMonths = (d, n) => {
+  const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
+  const esFinDeMes = day === new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const ultimo = new Date(Date.UTC(y, m + n + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m + n, esFinDeMes ? ultimo : Math.min(day, ultimo)));
+};
 const monthKey  = (iso) => iso.slice(0, 7);           // 'YYYY-MM'
 
 // Fecha de corte por defecto: último día del último mes COMPLETO del informe.

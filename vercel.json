@@ -4,6 +4,9 @@
     "api/chat.js": {
       "maxDuration": 30
     },
+    "api/sales-analytics.js": {
+      "maxDuration": 60
+    },
     "api/admin-users.js": {
       "maxDuration": 15
     },

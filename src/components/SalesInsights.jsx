@@ -13,7 +13,20 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
-import { getAuthHeaders } from '../lib/constants.js';
+import { getAuthHeaders, getOrgId } from '../lib/constants.js';
+
+// Última vista guardada en ESTE navegador (por org). Al abrir la pestaña se pinta
+// al instante lo último que se vio y se refresca por detrás; si el refresco falla
+// o tarda, la información NO desaparece. Solo guarda el resumen ya calculado.
+const cacheKey = () => 'pz-insights-' + getOrgId();
+function cacheRead() {
+  try { return JSON.parse(localStorage.getItem(cacheKey()) || 'null') || {}; } catch { return {}; }
+}
+function cacheWrite(patch) {
+  try { localStorage.setItem(cacheKey(), JSON.stringify({ ...cacheRead(), ...patch })); } catch { /* sin espacio → sin caché */ }
+}
+function cacheClear() { try { localStorage.removeItem(cacheKey()); } catch { /* noop */ } }
+const ovKey = (canal, corte, rango, vendedor) => [canal || '', corte || '', rango || '12m', vendedor || ''].join('|');
 
 const G = '#3a7d1e';
 const CHUNK = 2500;                       // filas por tanda (server tope 3000)
@@ -389,8 +402,10 @@ function clientesDeHallazgo(tipo, ranking) {
 }
 
 export default function SalesInsights({ isAdmin, page }) {
-  const [status, setStatus] = useState(undefined);   // undefined=cargando, null=sin datos, obj=con datos
-  const [overview, setOverview] = useState(null);
+  // Arranca con lo último guardado (si hay) → la pestaña abre con datos al instante.
+  const [status, setStatus] = useState(() => cacheRead().status || undefined);   // undefined=cargando, null=sin datos, obj=con datos
+  const [overview, setOverview] = useState(() => (cacheRead().overviews || {})[ovKey('', '', '12m', '')] || null);
+  const [loadErr, setLoadErr] = useState(false);       // el último refresco falló (se muestra lo guardado)
   const [open, setOpen] = useState(!!page);
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState('');
@@ -463,14 +478,21 @@ export default function SalesInsights({ isAdmin, page }) {
   const loadStatus = useCallback(async () => {
     try {
       const r = await fetch('/api/sales-analytics?action=status', { headers: getAuthHeaders() });
-      if (!r.ok) { setStatus(null); return; }
+      // Si falla, NO borramos lo que ya se ve: queda lo último y se avisa.
+      if (!r.ok) { setStatus(prev => prev || null); setLoadErr(true); return; }
       const d = await r.json();
-      setStatus(d.lines > 0 ? d : null);
-    } catch { setStatus(null); }
+      const st = d.lines > 0 ? d : null;
+      setStatus(st);
+      if (st) cacheWrite({ status: st }); else cacheClear();
+    } catch { setStatus(prev => prev || null); setLoadErr(true); }
   }, []);
 
   const loadOverview = useCallback(async (canalArg = '', corteArg = '', rangoArg = '12m', vendedorArg = '') => {
     setOverviewLoading(true);
+    const key = ovKey(canalArg, corteArg, rangoArg, vendedorArg);
+    // Lo último guardado para ESTE filtro se pinta ya; el server refresca por detrás.
+    const guardado = (cacheRead().overviews || {})[key];
+    if (guardado) setOverview(guardado);
     try {
       const qs = new URLSearchParams({ action: 'overview' });
       if (canalArg) qs.set('canal', canalArg);
@@ -478,14 +500,23 @@ export default function SalesInsights({ isAdmin, page }) {
       if (rangoArg && rangoArg !== '12m') qs.set('rango', rangoArg);
       if (vendedorArg) qs.set('vendedor', vendedorArg);
       const r = await fetch('/api/sales-analytics?' + qs.toString(), { headers: getAuthHeaders() });
-      if (!r.ok) return;
+      if (!r.ok) { setLoadErr(true); return; }
       const d = await r.json();
+      setLoadErr(false);
       setOverview(d.empty ? null : d);
-    } catch { /* noop */ } finally { setOverviewLoading(false); }
+      if (!d.empty) {
+        // Guardamos solo los últimos filtros vistos (tope 6) para no llenar el navegador.
+        const prev = Object.entries(cacheRead().overviews || {}).filter(([k]) => k !== key).slice(-5);
+        cacheWrite({ overviews: Object.fromEntries([...prev, [key, d]]) });
+      }
+    } catch { setLoadErr(true); } finally { setOverviewLoading(false); }
   }, []);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
-  useEffect(() => { if (status && status.lines > 0 && (open || page)) loadOverview(canal, corte, rango, vendedor); }, [status, open, page, canal, corte, rango, vendedor, loadOverview]);
+  // Depende de SI hay datos (no del objeto status): así el refresco del status no
+  // dispara una segunda bajada del resumen cuando ya arrancamos con lo guardado.
+  const hayDatos = !!(status && status.lines > 0);
+  useEffect(() => { if (hayDatos && (open || page)) loadOverview(canal, corte, rango, vendedor); }, [hayDatos, open, page, canal, corte, rango, vendedor, loadOverview]);
 
   // Resumen en texto (IA): cuando hay overview, lo redacta el server a partir de
   // los números que YA tenemos. Se cachea por snapshot de datos en localStorage →
@@ -560,6 +591,7 @@ export default function SalesInsights({ isAdmin, page }) {
         sent += d.inserted || 0;
       }
       setProg('Procesando…');
+      cacheClear();                      // informe nuevo → lo guardado ya no vale
       setOverview(null);
       setCanal(''); setCorte(''); setFiltroKpi('');   // informe nuevo → vista completa por defecto
       await loadStatus();
@@ -718,12 +750,31 @@ export default function SalesInsights({ isAdmin, page }) {
             ) : null;
           })()}
           {overviewLoading && <span style={{ fontSize: 11, color: '#9a9a98' }}>actualizando…</span>}
+          {!overviewLoading && loadErr && overview && (
+            <span style={{ fontSize: 11, color: '#b45309' }}>
+              No se pudo actualizar; ves lo último cargado.{' '}
+              <button type="button" onClick={() => { setLoadErr(false); loadStatus(); loadOverview(canal, corte, rango, vendedor); }}
+                style={{ background: 'none', border: 'none', padding: 0, color: '#b45309', textDecoration: 'underline', cursor: 'pointer', fontSize: 11 }}>Reintentar</button>
+            </span>
+          )}
+        </div>
+      )}
+
+      {isOpen && status && !overview && overviewLoading && (
+        <div style={{ marginTop: 16, textAlign: 'center', color: '#9a9a98', fontSize: 13, padding: 20 }}>
+          Cargando tus ventas…
         </div>
       )}
 
       {isOpen && status && !overview && !overviewLoading && (
         <div style={{ marginTop: 16, textAlign: 'center', color: '#9a9a98', fontSize: 13, padding: 20 }}>
-          Sin datos de ventas para este filtro.
+          {loadErr ? (
+            <>
+              No se pudieron cargar las ventas. Tus datos siguen guardados.{' '}
+              <button type="button" onClick={() => { setLoadErr(false); loadStatus(); loadOverview(canal, corte, rango, vendedor); }}
+                style={{ background: 'none', border: 'none', padding: 0, color: G, textDecoration: 'underline', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Reintentar</button>
+            </>
+          ) : 'Sin datos de ventas para este filtro.'}
         </div>
       )}
 
