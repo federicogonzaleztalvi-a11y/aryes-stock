@@ -73,7 +73,7 @@ describe('calcLinea — descuento puntual y por volumen (se usa el mayor)', () =
   it('redondea el precio UNITARIO a 3 decimales (wholesale)', () => {
     const r = calcLinea({ precio: 33.33, iva_rate: 22, descGlobal: 10 }, 3);
     expect(r.precioConDto).toBe(29.997);          // round3(33.33 * 0.9) = 29.997
-    expect(r.netoLinea).toBeCloseTo(89.991, 5);   // 29.997 * 3
+    expect(r.netoLinea).toBe(89.99);              // round2(29.997 * 3): el monto va a centavos
   });
 
   it('conserva un precio base con 3 decimales ($/kg)', () => {
@@ -212,5 +212,22 @@ describe('calcLinea — tramos (desglose por precio de la línea)', () => {
     expect(r.tramos).toEqual([
       { unidades: 12, precioUnit: 80, dtoPct: 20, distribuidor: true },
     ]);
+  });
+});
+
+describe('redondeo a centavos — lo que se muestra siempre cierra', () => {
+  it('subtotal + IVA por tasa = total, sin decimales de más', () => {
+    const lineas = [
+      calcLinea({ precio: 33.33, iva_rate: 22, descGlobal: 10 }, 3),
+      calcLinea({ precio: 127.45, iva_rate: 22 }, 7),
+      calcLinea({ precio: 58.19, iva_rate: 10 }, 5),
+    ];
+    const t = calcTotales(lineas);
+    const c = (n) => Math.round(n * 100);
+    for (const v of [t.subtotalNeto, t.ivaTotal, t.total]) expect(Math.abs(v * 100 - c(v))).toBeLessThan(1e-6);
+    const iva22 = lineas.filter(l => l.ivaRate === 22).reduce((s, l) => s + l.ivaLinea, 0);
+    const iva10 = lineas.filter(l => l.ivaRate === 10).reduce((s, l) => s + l.ivaLinea, 0);
+    expect(c(t.subtotalNeto) + c(iva22) + c(iva10)).toBe(c(t.total));
+    expect(c(lineas.reduce((s, l) => s + l.netoLinea, 0))).toBe(c(t.subtotalNeto));
   });
 });

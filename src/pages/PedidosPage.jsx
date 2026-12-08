@@ -2757,7 +2757,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   // del flete dentro de `total`, la línea de IVA ya lo incluye sin tocar nada más.
   const envioCosto     = ((esAgenciaEnvio && !pagaEnDestino) ? (Number(metodoSelEnvio.costo) || 0) : 0) + fleteReparto;
   const envioIva       = Math.round(envioCosto * 22) / 100;
-  const totalConEnvio  = total + envioCosto + envioIva;
+  const totalConEnvio  = Math.round((total + envioCosto + envioIva) * 100) / 100;
   // Falta elegir método (si la org configuró alguno) o completar el destino de agencia.
   const envioIncompleto = metodosEnvio.length > 0 && (!metodoSelEnvio || (esAgenciaEnvio && !envioDestino.trim()) || repartoBloqueado);
   // Recordar la última elección del cliente (patrón Amazon/Meli): la próxima compra
@@ -3485,11 +3485,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
                     <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>IVA envío (22%)</span>
-                    <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{fmt.price(envioIva)}</span>
+                    <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{fmt.currency(envioIva)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6 }}>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>Total a pagar</span>
-                    <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.price(totalConEnvio)}</span>
+                    <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.currency(totalConEnvio)}</span>
                   </div>
                 </div>
               )}

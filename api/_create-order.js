@@ -555,7 +555,7 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
     }
     const lineas = buildLineas(items, baseMap);
     const { subtotal, descuentoTotal } = sumLineas(lineas);
-    const iva = Math.round(Number(total) - envioCostoE - subtotal);
+    const iva = Math.round((Number(total) - envioCostoE - subtotal) * 100) / 100;
     const pdfBuf = await generarOrdenPDF({
       nroOrden: 'OC-' + String(orderId).slice(0, 8).toUpperCase(),
       fecha: new Date().toISOString(),

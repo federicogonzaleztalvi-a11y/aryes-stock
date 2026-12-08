@@ -101,7 +101,7 @@ function InformesTab(){
                   <div style={{fontSize:13,fontWeight:700,color:"#059669"}}>{v.nroVenta}</div>
                   <div style={{fontSize:11,color:"#666"}}>{v.clienteNombre} · {v.fecha}</div>
                 </div>
-                <div style={{fontWeight:700,fontSize:13}}>${Number(v.total||0).toLocaleString("es")}</div>
+                <div style={{fontWeight:700,fontSize:13}}>${Number(v.total||0).toLocaleString("es",{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
                 <button onClick={()=>imprimirRemito(v)} style={{padding:"5px 12px",background:"#059669",color:"#fff",border:"none",borderRadius:6,cursor:"pointer",fontSize:11,fontWeight:700}}>
                   Imprimir</button>
               </div>))}

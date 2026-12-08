@@ -6,7 +6,7 @@ const OSCURO = '#1a1a18';
 const LINEA = '#e5e5e1';
 
 function money(sym, n) {
-  return (sym || '$') + ' ' + Math.round(Number(n) || 0).toLocaleString('es-UY');
+  return (sym || '$') + ' ' + (Number(n) || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function fecha(iso) {
   try { return new Date(iso || Date.now()).toLocaleDateString('es-UY', { day:'2-digit', month:'2-digit', year:'numeric' }); }
@@ -119,7 +119,7 @@ export function generarOrdenPDF(data) {
       };
       totRow('Subtotal', data.subtotal);
       if (Number(data.descuentoTotal) > 0) totRow('Descuento', data.descuentoTotal, { color: VERDE, prefix: '-' });
-      totRow('IVA (22%)', data.iva);
+      totRow('IVA', data.iva);
       if (Number(data.envioCosto) > 0) totRow('Envío' + (data.envioMetodo ? ' (' + data.envioMetodo + ')' : ''), data.envioCosto);
       doc.moveTo(labelX, y + 2).lineTo(right, y + 2).strokeColor(VERDE).lineWidth(1.5).stroke();
       y += 10;

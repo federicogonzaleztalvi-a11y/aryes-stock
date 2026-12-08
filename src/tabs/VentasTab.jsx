@@ -723,20 +723,20 @@ function VentasTab(){
                     <td style={{padding:'9px 12px',fontWeight:500}}>{it.nombre}{it.loteNro&&<span style={{marginLeft:6,fontSize:10,fontWeight:700,color:G,background:G+'18',padding:'1px 7px',borderRadius:20}}>L:{it.loteNro}</span>}</td>
                     <td style={{padding:'9px 12px'}}>{it.cantidad} {it.unidad}</td>
                     <td style={{padding:'9px 12px',color:'#6b7280'}}>{fmt.currencyCompact(it.precioUnit)}{it.descPct>0&&<div style={{fontSize:10,fontWeight:600,marginTop:2}}><span style={{textDecoration:'line-through',color:'#9ca3af'}}>{fmt.currencyCompact(it.precioLista)}</span> <span style={{color:'#92400e'}}>-{it.descPct}%</span></div>}</td><td style={{padding:'9px 12px',color:'#9ca3af',fontSize:12}}>{it.costoUnit>0?fmt.currencyCompact(it.costoUnit):'—'}</td><td style={{padding:'9px 12px',fontWeight:600,fontSize:12,color:it.costoUnit>0&&it.precioUnit>0?(((it.precioUnit-it.costoUnit)/it.precioUnit)>=0.15?'#059669':'#d97706'):'#9ca3af'}}>{it.costoUnit>0&&it.precioUnit>0?fmtPct((it.precioUnit-it.costoUnit)/it.precioUnit*100):'—'}</td>
-                    <td style={{padding:'9px 12px',fontWeight:700,color:G}}>${((Number(it.cantidad)||1)*(Number(it.precioUnit)||0)).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                    <td style={{padding:'9px 12px',fontWeight:700,color:G}}>${((Number(it.cantidad)||1)*(Number(it.precioUnit)||0)).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
                     <td style={{padding:'9px 8px'}}><button onClick={()=>setForm(f=>({...f,items:f.items.filter((_,j)=>j!==i)}))} style={{background:'none',border:'none',cursor:'pointer',color:'#dc2626'}}>✕</button></td>
                   </tr>
                 ))}
                 {Number(form.descuento)>0&&(
                   <tr style={{borderTop:'1px solid #e5e7eb',background:'#fffbeb'}}>
                     <td colSpan='3' style={{padding:'8px 12px',textAlign:'right',color:'#92400e',fontWeight:600}}>Descuento {form.descuento}%</td>
-                    <td style={{padding:'8px 12px',color:'#92400e',fontWeight:700}}>-${(form.items.reduce((a,it)=>a+(Number(it.cantidad)||1)*(Number(it.precioUnit)||0),0)*form.descuento/100).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                    <td style={{padding:'8px 12px',color:'#92400e',fontWeight:700}}>-${(form.items.reduce((a,it)=>a+(Number(it.cantidad)||1)*(Number(it.precioUnit)||0),0)*form.descuento/100).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
                     <td></td>
                   </tr>
                 )}
                 <tr style={{borderTop:'2px solid #e5e7eb',background:'#f0fdf4'}}>
                   <td colSpan='5' style={{padding:'10px 12px',textAlign:'right',fontWeight:700}}>TOTAL</td>
-                  <td style={{padding:'10px 12px',fontWeight:800,color:G,fontSize:16}}>${totalVenta(form.items,form.descuento).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                  <td style={{padding:'10px 12px',fontWeight:800,color:G,fontSize:16}}>${totalVenta(form.items,form.descuento).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
                   <td></td>
                 </tr>
               </tbody>
@@ -833,19 +833,19 @@ function VentasTab(){
                 <tr key={i} style={{borderBottom:'1px solid #f3f4f6'}}>
                   <td style={{padding:'10px 14px',fontWeight:500}}>{it.nombre}</td>
                   <td style={{padding:'10px 14px'}}>{it.cantidad} {it.unidad}</td>
-                  <td style={{padding:'10px 14px',color:'#6b7280'}}>${(Number(it.precioUnit)||0).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
-                  <td style={{padding:'10px 14px',fontWeight:700,color:G}}>${((Number(it.cantidad)||1)*(Number(it.precioUnit)||0)).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                  <td style={{padding:'10px 14px',color:'#6b7280'}}>${(Number(it.precioUnit)||0).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:3})}</td>
+                  <td style={{padding:'10px 14px',fontWeight:700,color:G}}>${((Number(it.cantidad)||1)*(Number(it.precioUnit)||0)).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
                 </tr>
               ))}
               {Number(v.descuento)>0&&(
                 <tr style={{background:'#fffbeb',borderTop:'1px solid #e5e7eb'}}>
                   <td colSpan='3' style={{padding:'8px 14px',textAlign:'right',color:'#92400e',fontWeight:600}}>Descuento {v.descuento}%</td>
-                  <td style={{padding:'8px 14px',color:'#92400e',fontWeight:700}}>-${(v.items?.reduce((a,it)=>a+(Number(it.cantidad)||1)*(Number(it.precioUnit)||0),0)*v.descuento/100).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                  <td style={{padding:'8px 14px',color:'#92400e',fontWeight:700}}>-${(v.items?.reduce((a,it)=>a+(Number(it.cantidad)||1)*(Number(it.precioUnit)||0),0)*v.descuento/100).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
                 </tr>
               )}
               <tr style={{borderTop:'2px solid #e5e7eb',background:'#f0fdf4'}}>
                 <td colSpan='3' style={{padding:'12px 14px',textAlign:'right',fontWeight:700}}>TOTAL</td>
-                <td style={{padding:'12px 14px',fontWeight:800,color:G,fontSize:18}}>${Number(v.total).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                <td style={{padding:'12px 14px',fontWeight:800,color:G,fontSize:18}}>${Number(v.total).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
               </tr>
             </tbody>
           </table>
@@ -967,7 +967,7 @@ function VentasTab(){
                   <td style={{padding:'11px 14px',fontWeight:600}}>{v.clienteNombre}</td>
                   <td style={{padding:'11px 14px',color:'#6b7280'}}>{v.fecha}</td>
                   <td style={{padding:'11px 14px',color:'#6b7280'}}>{v.items?.length||0} prod.</td>
-                  <td style={{padding:'11px 14px',fontWeight:700,color:G}}>${Number(v.total||0).toLocaleString((getOrgConfigStatic(brandCfg).locale))}</td>
+                  <td style={{padding:'11px 14px',fontWeight:700,color:G}}>${Number(v.total||0).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
                   <td style={{padding:'11px 14px'}}><span style={{background:ESTADOS[v.estado]||'#6b7280',color:'#fff',fontSize:11,fontWeight:700,padding:'3px 10px',borderRadius:20,textTransform:'capitalize'}}>{v.estado}</span></td>
                   <td style={{padding:'11px 10px'}}><button onClick={e=>{e.stopPropagation();setVentaSel(v);setVista('detalle');}} style={{background:G,color:'#fff',border:'none',padding:'5px 12px',borderRadius:6,cursor:'pointer',fontSize:11,fontWeight:700}}>Ver</button></td>
                 </tr>

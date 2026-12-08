@@ -57,7 +57,7 @@ export function calcLinea(item, qty) {
     const unidResto = qty - unidConCaja;
     const descPctCaja = Math.max(cajaDtoCfg, descPct);
     const precioCaja = round3(base * (1 - descPctCaja / 100));
-    netoLinea = unidConCaja * precioCaja + unidResto * precioReg;
+    netoLinea = round2(unidConCaja * precioCaja + unidResto * precioReg);
     precioConDto = qty > 0 ? round3(netoLinea / qty) : precioReg;
     if (unidConCaja > 0 && precioCaja < precioReg) {
       tramos = [{ unidades: unidConCaja, precioUnit: precioCaja, dtoPct: descPctCaja, distribuidor: true }];
@@ -74,7 +74,7 @@ export function calcLinea(item, qty) {
     }
   } else {
     precioConDto = precioReg;
-    netoLinea = precioReg * qty;
+    netoLinea = round2(precioReg * qty);
     tramos = [{ unidades: qty, precioUnit: precioReg, dtoPct: descPct, distribuidor: false }];
   }
   const ivaLinea = netoLinea * (ivaRate / 100);
@@ -87,7 +87,12 @@ export function calcLinea(item, qty) {
 // Totales del carrito a partir de las líneas ya calculadas.
 // subtotalNeto = mercadería sin IVA (criterio para mínimo de pedido wholesale).
 export function calcTotales(lineasConCalc) {
-  const subtotalNeto = lineasConCalc.reduce((s, l) => s + l.netoLinea, 0);
-  const ivaTotal = lineasConCalc.reduce((s, l) => s + l.ivaLinea, 0);
-  return { subtotalNeto, ivaTotal, total: subtotalNeto + ivaTotal };
+  // Todo importe sale redondeado a centavos (2 decimales). El IVA se redondea POR
+  // TASA sobre el neto de esa tasa (criterio de factura), así lo que se muestra
+  // siempre cierra: subtotal + IVA de cada tasa = total, al centavo.
+  const subtotalNeto = round2(lineasConCalc.reduce((s, l) => s + l.netoLinea, 0));
+  const porTasa = {};
+  for (const l of lineasConCalc) porTasa[l.ivaRate] = (porTasa[l.ivaRate] || 0) + l.ivaLinea;
+  const ivaTotal = round2(Object.values(porTasa).reduce((s, v) => s + round2(v), 0));
+  return { subtotalNeto, ivaTotal, total: round2(subtotalNeto + ivaTotal) };
 }

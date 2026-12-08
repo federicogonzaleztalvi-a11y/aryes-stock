@@ -95,7 +95,7 @@ async function buildComprobantePdf(session, orderId) {
   // dentro de la línea de IVA. Restamos solo el neto del flete, así IVA = IVA mercadería
   // + IVA flete; el flete neto se muestra como línea aparte.
   const envioCosto = Number(pedido.envio_costo) || 0;
-  const iva = Math.round(total - envioCosto - subtotal);
+  const iva = Math.round((total - envioCosto - subtotal) * 100) / 100;
   const ref = 'OC-' + String(orderId).slice(0, 8).toUpperCase();
   const currencySymbol = await orgCurrencySymbol(session.org_id, hdr);
   const pdfBuf = await generarOrdenPDF({
@@ -136,7 +136,7 @@ async function buildPreviewPdf(session, items, notas, total, envioCosto = 0, env
   const { subtotal, descuentoTotal } = sumLineas(lineas);
   const tot = Number(total) || subtotal;
   const envioC = Math.max(0, Number(envioCosto) || 0);
-  const iva = Math.round(tot - envioC - subtotal);
+  const iva = Math.round((tot - envioC - subtotal) * 100) / 100;
   const currencySymbol = await orgCurrencySymbol(session.org_id, hdr);
   const pdfBuf = await generarOrdenPDF({
     titulo: 'Orden de compra (vista previa)',
