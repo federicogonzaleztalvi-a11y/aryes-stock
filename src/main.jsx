@@ -516,36 +516,63 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 // Es seguro recargar: el SW es "network-first" y NO cachea el JS/HTML (solo el
 // logo, ver public/sw.js), y el carrito/sesión viven en localStorage y sobreviven
 // la recarga. Un reload siempre trae el código nuevo.
+// El disparador de recarga NO depende del service worker (en iOS Safari su ciclo
+// de vida es poco confiable). En su lugar, el cliente compara el id de build con
+// el que inyectó Vite en ESTE bundle (__BUILD_ID__) contra /version.json, que se
+// sirve sin caché y por lo tanto siempre refleja el deploy vivo. Si difieren, hay
+// una versión nueva: purgamos cachés del SW y recargamos (una vez). Patrón
+// Amazon/ML: la app instalada se actualiza sola, sin que el cliente toque nada.
+/* global __BUILD_ID__ */
+const RUNNING_BUILD = (typeof __BUILD_ID__ !== 'undefined' && __BUILD_ID__) || '';
+
+async function liveBuildId() {
+  try {
+    const r = await fetch('/version.json', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return (d && d.v) || null;
+  } catch { return null; }
+}
+
+async function purgeAndReload() {
+  // Limpiar cachés de un SW viejo (legacy cache-first) por si pinnearon código.
+  try { if (window.caches) { const keys = await window.caches.keys(); await Promise.all(keys.map(k => window.caches.delete(k))); } } catch {}
+  window.location.reload();
+}
+
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then(reg => {
-      let updateReady = false;   // hay una versión nueva instalada esperando
-      let hiddenAt    = 0;       // cuándo se ocultó la app por última vez
+    // Registrar el SW (push + shell). No se usa para disparar el update.
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-      // Un worker nuevo que llega a "installed" MIENTRAS ya hay uno controlando =
-      // versión nueva disponible. (En la primera instalación no hay controller →
-      // no cuenta como update, no recargamos.)
-      const watch = (sw) => {
-        if (!sw) return;
-        sw.addEventListener('statechange', () => {
-          if (sw.state === 'installed' && navigator.serviceWorker.controller) updateReady = true;
-        });
-      };
-      watch(reg.installing);
-      reg.addEventListener('updatefound', () => watch(reg.installing));
+    let hiddenAt = 0;
+    let reloading = false;
 
-      const checkUpdate = () => { reg.update().catch(() => {}); };
-      window.addEventListener('focus', checkUpdate);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-        checkUpdate();
-        // Auto-update suave: sólo si hay versión nueva Y el usuario estuvo fuera
-        // ≥20s (volvió a la app, no un flick de pestaña). Recarga UNA vez.
-        if (updateReady && hiddenAt && (Date.now() - hiddenAt) > 20000) {
-          updateReady = false;
-          window.location.reload();
-        }
-      });
-    }).catch(() => {});
+    // Chequeo inmediato en carga: si un SW viejo sirvió un bundle viejo, el
+    // __BUILD_ID__ de este bundle no va a coincidir con /version.json. Recargar
+    // una sola vez (guard en sessionStorage) tras purgar cachés para romperlo.
+    (async () => {
+      if (!RUNNING_BUILD) return;
+      const live = await liveBuildId();
+      if (!live || live === RUNNING_BUILD) { try { sessionStorage.removeItem('pz_reload'); } catch {} return; }
+      let tries = 0; try { tries = Number(sessionStorage.getItem('pz_reload') || '0'); } catch {}
+      if (tries >= 2) return; // no entrar en loop si algo raro pasa
+      try { sessionStorage.setItem('pz_reload', String(tries + 1)); } catch {}
+      reloading = true;
+      purgeAndReload();
+    })();
+
+    // Al volver a la app tras estar fuera ≥20s (no un flick de pestaña), chequear
+    // versión viva y, si cambió, recargar suave. Nunca interrumpe usándola.
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+      if (reloading || !RUNNING_BUILD || !hiddenAt || (Date.now() - hiddenAt) <= 20000) return;
+      const live = await liveBuildId();
+      if (live && live !== RUNNING_BUILD) {
+        reloading = true;
+        try { sessionStorage.removeItem('pz_reload'); } catch {}
+        purgeAndReload();
+      }
+    });
   });
 }

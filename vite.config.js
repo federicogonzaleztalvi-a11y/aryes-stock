@@ -1,22 +1,32 @@
+/* global process, console */
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 
+// Un único id de build para TODO (bundle + sw.js + version.json), así el cliente
+// puede comparar su versión contra la que está viva y auto-actualizarse.
+const BUILD_ID = Date.now().toString(36);
+
 export default defineConfig({
+  define: {
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
+  },
   plugins: [
-    // SW cache versioning — inject build timestamp
+    // SW cache versioning + version.json para auto-update independiente del SW
     {
       name: 'sw-version',
       async closeBundle() {
         const fs = await import('fs');
         const swFile = 'dist/sw.js';
         if (fs.existsSync(swFile)) {
-          const v = Date.now().toString(36);
           let sw = fs.readFileSync(swFile, 'utf8');
-          sw = sw.replace('BUILD_VERSION', "'" + v + "'");
+          sw = sw.replace('BUILD_VERSION', "'" + BUILD_ID + "'");
           fs.writeFileSync(swFile, sw, 'utf8');
-          console.log('  SW version injected:', v);
         }
+        // version.json se sirve con no-store (ver vercel.json) → siempre refleja
+        // el deploy vivo. El cliente lo compara con __BUILD_ID__ de su bundle.
+        try { fs.writeFileSync('dist/version.json', JSON.stringify({ v: BUILD_ID }), 'utf8'); } catch { /* best-effort */ }
+        console.log('  Build id injected:', BUILD_ID);
       },
     },
     react(),
