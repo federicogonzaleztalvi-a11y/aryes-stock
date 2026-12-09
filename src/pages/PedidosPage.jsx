@@ -2357,14 +2357,12 @@ function HistorialPedidos({ session, onReordenar, onSessionExpired, seguimiento,
 // IVA) usado por las 3 pantallas del carrito: lista, confirmación y éxito. Antes
 // estaba triplicado; cualquier cambio a la lógica de totales iba a 3 lugares.
 // `boxed` = fondo gris con padding (confirmación/éxito); sin boxed = plano (lista).
-// Resumen de totales. Con `redondear` (default) el TOTAL se muestra a peso entero
-// (criterio de Eric) y el ajuste va en una línea "Redondeo", así Subtotal + IVA +
-// Envío + Redondeo = Total SIEMPRE. Si se pasa envío (envioCosto/envioIva), lo
-// incluye como dos filas y el total es el total a pagar — por eso el paso
-// "Confirmar" muestra el mismo número que "Datos" (antes omitía el flete).
+// Resumen de totales, mismo criterio que la factura legal: el flete va como una
+// línea SIN IVA (igual que los productos) y el IVA se calcula al final — el IVA del
+// flete (22%) se suma al tramo 22% general, no en una línea aparte. El TOTAL se
+// redondea a peso entero (mostrado X,00); la diferencia de centavos queda silenciosa.
 function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, totalSize = 22,
   envioCosto = 0, envioIva = 0, envioNombre = '', redondear = true }) {
-  const rates = [...new Set(lineasConCalc.map(l => l.ivaRate))].sort((a, b) => a - b);
   const envC = Math.max(0, Number(envioCosto) || 0);
   const envI = Math.max(0, Number(envioIva) || 0);
   const ivaTotal = lineasConCalc.reduce((s, l) => s + l.ivaLinea, 0);
@@ -2372,6 +2370,11 @@ function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, tot
   const totalRedondeado = Math.round(totalExacto);
   const totalFinal = redondear ? totalRedondeado : (Number(total) || 0);
   const labelTotal = (redondear && (envC > 0)) ? 'Total a pagar' : 'Total con IVA';
+  // IVA por tasa (mercadería) + IVA del flete sumado al tramo 22% (calculado al final).
+  const ivaPorRate = {};
+  lineasConCalc.forEach(l => { ivaPorRate[l.ivaRate] = (ivaPorRate[l.ivaRate] || 0) + l.ivaLinea; });
+  if (envI > 0) ivaPorRate[22] = (ivaPorRate[22] || 0) + envI;
+  const ratesAll = Object.keys(ivaPorRate).map(Number).filter(r => r > 0).sort((a, b) => a - b);
   const fila = (label, val, strong = false) => (
     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
       <span style={{ fontSize: 12, color: strong ? '#1a1a18' : '#6a6a68' }}>{label}</span>
@@ -2382,12 +2385,8 @@ function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, tot
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6,
       ...(boxed ? { background: '#f7f7f4', borderRadius: 10, padding: '12px 16px' } : {}) }}>
       {fila('Subtotal neto', fmt.currency(subtotalNeto))}
-      {rates.map(rate => {
-        const ivaDeRate = lineasConCalc.filter(l => l.ivaRate === rate).reduce((s, l) => s + l.ivaLinea, 0);
-        return <div key={rate}>{fila(`IVA ${rate}%`, fmt.currency(ivaDeRate))}</div>;
-      })}
-      {envC > 0 && fila('Envío' + (envioNombre ? ` (${envioNombre})` : '') + ' + IVA 22%', fmt.currency(envC))}
-      {envC > 0 && fila('IVA envío (22%)', fmt.currency(envI))}
+      {envC > 0 && fila('Envío' + (envioNombre ? ` (${envioNombre})` : ''), fmt.currency(envC))}
+      {ratesAll.map(rate => <div key={rate}>{fila(`IVA ${rate}%`, fmt.currency(ivaPorRate[rate]))}</div>)}
       <div style={{ borderTop: '1px solid #e8e8e0', paddingTop: 8, marginTop: 2,
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
         <span style={{ fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>{labelTotal}</span>
@@ -3502,10 +3501,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                     <span style={{ fontSize: 13, color: '#1a1a18', fontFamily: SANS }}>Envío ({metodoSelEnvio.nombre})</span>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>{fmt.currency(envioCosto)}</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
-                    <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>IVA envío (22%)</span>
-                    <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{fmt.currency(envioIva)}</span>
-                  </div>
+                  <div style={{ fontSize: 11, color: GRAY, fontFamily: SANS, marginTop: 2 }}>IVA incluido en el total</div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6 }}>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>Total a pagar</span>
                     <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.currency(totalRedondeado)}</span>

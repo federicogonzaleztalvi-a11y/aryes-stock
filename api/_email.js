@@ -83,7 +83,7 @@ export const templates = {
     const ivaUnico = Math.round((Number(total || 0) - subtotalConEnvio) * 100) / 100;
     const filaTot = (label, val, strong = false) =>
       `<div style="display:flex;justify-content:space-between;margin-bottom:${strong ? 0 : 4}px${strong ? ';font-size:16px;font-weight:700;color:#1a1a18' : ''}"><span>${label}</span><span>${val}</span></div>`;
-    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '') + ' + IVA 22%';
+    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '');
     return {
     subject: 'Nuevo pedido de ' + clienteNombre + ' - ' + (empresa || 'Pazque'),
     html: `
