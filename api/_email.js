@@ -64,67 +64,167 @@ export async function sendEmail({ to, subject, html, attachments, fromName, repl
 }
 
 export const templates = {
-  // extra (opcional): { ivaPorTasa:{10:n,22:n}, envioCosto, envioMetodo, subtotal }
-  // El cuerpo refleja LO MISMO que la orden en PDF adjunta (para que no lleguen dos
-  // números distintos) y calca la factura legal (DGI): flete como una línea más,
-  // IVA EXACTO por tasa (10% / 22%) y TOTAL redondeado a peso entero (mostrado X,00),
-  // sin línea de ajuste — la diferencia de centavos queda silenciosa, como la factura.
+  // Mail al DISTRIBUIDOR con el pedido nuevo. Dos variantes de cuerpo, por-org:
+  //
+  //  • RESUMEN (por defecto, como siempre): tabla corta producto / cant / subtotal +
+  //    totales. Es lo que reciben TODAS las orgs salvo que pidan lo contrario.
+  //  • DETALLADO (extra.detallado = true): calca la MISMA orden de compra que el PDF
+  //    adjunto — encabezado con Nº de orden y fecha, bloque fiscal del cliente (razón
+  //    social, RUT, dirección/horario/zona, condición de pago) y la tabla con código,
+  //    precio base, descuento por línea, precio unitario y subtotal. Lo pidió Eric
+  //    para SU org; se prende con el flag brandcfg.mailPedidoDetallado (NO hardcode:
+  //    cualquier org que ponga el flag lo recibe). La duplicación con el PDF en los
+  //    clientes de correo que auto-previsualizan adjuntos es asumida a propósito.
+  //
+  // En ambos casos los totales calcan la factura legal (DGI): flete como una línea
+  // más, IVA EXACTO por tasa (10%/22%) y TOTAL redondeado a peso entero (… ,00).
+  //
+  // extra (opcional): {
+  //   detallado:bool, lineas, cliente, subtotal, descuentoTotal, ivaPorTasa:{10:n,22:n},
+  //   envioCosto, envioMetodo, nroOrden, fecha, notas
+  // }  — el modo detallado sin `lineas` cae a la tabla resumen (compat).
   nuevoPedido: (clienteNombre, items, total, empresa, currencySymbol, extra = {}) => {
     const sym = esc(currencySymbol || '$');
     const money2 = (n) => sym + ' ' + (Number(n) || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fechaStr = (() => {
+      try { return new Date(extra.fecha || Date.now()).toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+      catch { return ''; }
+    })();
+    const condPagoLabel = (c) => ({ contado: 'Contado', credito_15: 'Crédito 15 días', credito_30: 'Crédito 30 días', credito_60: 'Crédito 60 días', credito_90: 'Crédito 90 días' }[c] || '');
+
+    const lineas = Array.isArray(extra.lineas) && extra.lineas.length ? extra.lineas : null;
     const subtotalMerc = extra.subtotal != null
       ? Number(extra.subtotal)
-      : (items || []).reduce((s, it) => s + Number(it.subtotal || 0), 0);
+      : (lineas || items || []).reduce((s, it) => s + Number(it.subtotal || 0), 0);
     const envio = Math.max(0, Number(extra.envioCosto) || 0);
     const subtotalConEnvio = subtotalMerc + envio;
     const totalRed = Math.round(Number(total || 0));
     const porTasa = (extra.ivaPorTasa && typeof extra.ivaPorTasa === 'object' && Object.keys(extra.ivaPorTasa).length) ? extra.ivaPorTasa : null;
     const rates = porTasa ? Object.keys(porTasa).map(Number).filter(r => r > 0).sort((a, b) => a - b) : [];
     const ivaUnico = Math.round((Number(total || 0) - subtotalConEnvio) * 100) / 100;
+    const descuentoTotal = Number(extra.descuentoTotal) || 0;
+    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '');
+
     const filaTot = (label, val, strong = false) =>
       `<div style="display:flex;justify-content:space-between;margin-bottom:${strong ? 0 : 4}px${strong ? ';font-size:16px;font-weight:700;color:#1a1a18' : ''}"><span>${label}</span><span>${val}</span></div>`;
-    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '');
-    return {
-    subject: 'Nuevo pedido de ' + clienteNombre + ' - ' + (empresa || 'Pazque'),
-    html: `
-      <div style="font-family:'Inter',system-ui,sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
-        <h1 style="font-size:20px;font-weight:700;color:#1a1a18;margin:0 0 4px">Nuevo pedido recibido</h1>
-        <p style="font-size:14px;color:#6a6a68;margin:0 0 20px">Cliente: <strong>${esc(clienteNombre)}</strong></p>
-        <table style="width:100%;border-collapse:collapse;font-size:14px;color:#1a1a18">
-          <thead>
-            <tr style="border-bottom:2px solid #efefeb;text-align:left">
-              <th style="padding:8px 0">Producto</th>
-              <th style="padding:8px 0;text-align:center">Cant.</th>
-              <th style="padding:8px 0;text-align:right">Subtotal</th>
-            </tr>
-          </thead>
+
+    // Bloque fiscal del cliente (sólo las filas que tienen dato), igual que el PDF.
+    const cli = extra.cliente || {};
+    const cliRow = (label, val) => val
+      ? `<tr><td style="padding:3px 0;color:#6a6a68;white-space:nowrap;vertical-align:top">${esc(label)}</td><td style="padding:3px 0 3px 12px;color:#1a1a18;font-weight:600">${esc(val)}</td></tr>`
+      : '';
+    const dir = [cli.direccion, cli.ciudad].filter(Boolean).join(', ');
+    const hor = (cli.horarioDesde && cli.horarioHasta) ? (cli.horarioDesde + ' a ' + cli.horarioHasta) : '';
+    const clienteBloque = `
+        <div style="margin:0 0 20px">
+          <div style="font-size:11px;font-weight:700;letter-spacing:.5px;color:#059669;margin:0 0 4px">CLIENTE</div>
+          <div style="font-size:15px;font-weight:700;color:#1a1a18;margin:0 0 6px">${esc(cli.nombre || clienteNombre || '-')}</div>
+          <table style="border-collapse:collapse;font-size:13px">
+            ${cliRow('Razón social', cli.razonSocial)}
+            ${cliRow('Código', cli.codigo)}
+            ${cliRow('RUT', cli.rut)}
+            ${cliRow('Dirección de entrega', dir)}
+            ${cliRow('Horario de entrega', hor)}
+            ${cliRow('Zona', cli.zonaEntrega)}
+            ${cliRow('Condición de pago', condPagoLabel(cli.condPago))}
+          </table>
+        </div>`;
+
+    // Tabla DETALLADA (modo Eric): calca el PDF — código, precio base, dto, unit, subtotal.
+    const th = (txt, align = 'left') => `<th style="padding:8px 4px;text-align:${align};font-size:11px;color:#6a6a68;font-weight:700;text-transform:uppercase;letter-spacing:.3px">${txt}</th>`;
+    const td = (txt, align = 'left', opts = '') => `<td style="padding:8px 4px;text-align:${align};${opts}">${txt}</td>`;
+    const tablaDetallada = `
+        <table style="width:100%;border-collapse:collapse;font-size:12px;color:#1a1a18">
+          <thead><tr style="border-bottom:2px solid #efefeb">
+            ${th('Producto')}${th('Cant', 'right')}${th('P. base', 'right')}${th('Dto', 'right')}${th('P. unit', 'right')}${th('Subtotal', 'right')}
+          </tr></thead>
           <tbody>
-            ${(items || []).map(it => `
-              <tr style="border-bottom:1px solid #f4f4f0">
-                <td style="padding:8px 0">${esc(it.nombre || it.productName || '')}</td>
-                <td style="padding:8px 0;text-align:center">${esc(it.cantidad || it.qty || 0)} ${esc(it.unidad || it.unit || '')}</td>
-                <td style="padding:8px 0;text-align:right">${money2(it.subtotal || 0)}</td>
-              </tr>`).join('')}
-            ${envio > 0 ? `
-              <tr style="border-bottom:1px solid #f4f4f0">
-                <td style="padding:8px 0">${envioLabel}</td>
-                <td style="padding:8px 0;text-align:center">1</td>
-                <td style="padding:8px 0;text-align:right">${money2(envio)}</td>
-              </tr>` : ''}
+            ${(lineas || []).map(l => {
+              const base = Number(l.precioBase) || 0;
+              const unit = Number(l.precioUnit) || 0;
+              const dto = base > 0 && unit < base ? Math.round((base - unit) / base * 100) : 0;
+              const prod = (l.codigo ? `<span style="color:#6a6a68;font-weight:600">${esc(l.codigo)}</span>  ` : '') + esc(l.nombre || '');
+              return `<tr style="border-bottom:1px solid #f4f4f0">
+                ${td(prod)}
+                ${td(esc(l.qty || 0) + ' ' + esc(l.unidad || ''), 'right', 'color:#6a6a68;white-space:nowrap')}
+                ${td(base ? money2(base) : '-', 'right', 'white-space:nowrap')}
+                ${td(dto > 0 ? '<span style="color:#059669;font-weight:700">-' + dto + '%</span>' : '-', 'right')}
+                ${td(money2(unit), 'right', 'white-space:nowrap')}
+                ${td('<strong>' + money2(l.subtotal) + '</strong>', 'right', 'white-space:nowrap')}
+              </tr>`;
+            }).join('')}
+            ${envio > 0 ? `<tr style="border-bottom:1px solid #f4f4f0">
+              ${td(envioLabel)}${td('1', 'right', 'color:#6a6a68')}${td('-', 'right')}${td('-', 'right')}${td(money2(envio), 'right', 'white-space:nowrap')}${td('<strong>' + money2(envio) + '</strong>', 'right', 'white-space:nowrap')}
+            </tr>` : ''}
           </tbody>
-        </table>
+        </table>`;
+
+    // Tabla RESUMEN (modo por defecto, como estaba): producto / cant / subtotal desde items.
+    const tablaResumen = `
+        <table style="width:100%;border-collapse:collapse;font-size:14px;color:#1a1a18">
+          <thead><tr style="border-bottom:2px solid #efefeb;text-align:left">
+            <th style="padding:8px 0">Producto</th><th style="padding:8px 0;text-align:center">Cant.</th><th style="padding:8px 0;text-align:right">Subtotal</th>
+          </tr></thead>
+          <tbody>
+            ${(items || []).map(it => `<tr style="border-bottom:1px solid #f4f4f0">
+              <td style="padding:8px 0">${esc(it.nombre || it.productName || '')}</td>
+              <td style="padding:8px 0;text-align:center">${esc(it.cantidad || it.qty || 0)} ${esc(it.unidad || it.unit || '')}</td>
+              <td style="padding:8px 0;text-align:right">${money2(it.subtotal || 0)}</td>
+            </tr>`).join('')}
+            ${envio > 0 ? `<tr style="border-bottom:1px solid #f4f4f0">
+              <td style="padding:8px 0">${envioLabel}</td><td style="padding:8px 0;text-align:center">1</td><td style="padding:8px 0;text-align:right">${money2(envio)}</td>
+            </tr>` : ''}
+          </tbody>
+        </table>`;
+
+    // Totales. El detallado agrega la línea de Descuento; el resumen no (como estaba).
+    const totalesHtml = (conDescuento) => `
         <div style="margin-top:16px;padding-top:12px;border-top:2px solid #efefeb;font-size:14px;color:#4b4b48;text-align:right">
           ${filaTot('Subtotal', money2(subtotalConEnvio))}
+          ${conDescuento && descuentoTotal > 0 ? filaTot('Descuento', '-' + money2(descuentoTotal)) : ''}
           ${porTasa && rates.length
             ? rates.map(r => filaTot('IVA ' + r + '%', money2(porTasa[r]))).join('')
             : filaTot('IVA', money2(ivaUnico))}
           <div style="border-top:1px solid #e8e8e0;margin-top:6px;padding-top:6px">${filaTot('Total', money2(totalRed), true)}</div>
-        </div>
+        </div>`;
+
+    const btnYFooter = `
         <a href="https://pazque.com/app/portal" style="display:inline-block;margin-top:24px;padding:12px 28px;background:#059669;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px">
           Ver pedido en Pazque
         </a>
-        <p style="font-size:12px;color:#9a9a98;margin-top:28px">Pazque - Notificacion automatica de pedido.</p>
-      </div>`,
+        <p style="font-size:12px;color:#9a9a98;margin-top:28px">Pazque - Notificacion automatica de pedido.</p>`;
+
+    // DETALLADO: calca la orden de compra del PDF (encabezado + cliente + tabla + obs).
+    const htmlDetallado = `
+      <div style="font-family:'Inter',system-ui,sans-serif;max-width:600px;margin:0 auto;padding:32px 24px">
+        <table style="width:100%;border-collapse:collapse;margin:0 0 6px">
+          <tr>
+            <td style="vertical-align:top"><div style="font-size:20px;font-weight:700;color:#1a1a18">${esc(empresa || 'Pazque')}</div><div style="font-size:12px;color:#6a6a68;margin-top:2px">Orden de compra</div></td>
+            <td style="vertical-align:top;text-align:right">${extra.nroOrden ? `<div style="font-size:14px;font-weight:700;color:#1a1a18">N ${esc(extra.nroOrden)}</div>` : ''}${fechaStr ? `<div style="font-size:12px;color:#6a6a68;margin-top:2px">Fecha: ${fechaStr}</div>` : ''}</td>
+          </tr>
+        </table>
+        <div style="border-top:2px solid #059669;margin:0 0 20px"></div>
+        <h1 style="font-size:18px;font-weight:700;color:#1a1a18;margin:0 0 16px">Nuevo pedido recibido</h1>
+        ${clienteBloque}
+        ${lineas ? tablaDetallada : tablaResumen}
+        ${totalesHtml(true)}
+        ${extra.notas ? `<div style="margin-top:18px"><div style="font-size:11px;font-weight:700;letter-spacing:.5px;color:#6a6a68;margin:0 0 4px">OBSERVACIONES</div><div style="font-size:13px;color:#1a1a18;white-space:pre-wrap">${esc(extra.notas)}</div></div>` : ''}
+        ${btnYFooter}
+      </div>`;
+
+    // RESUMEN: el cuerpo histórico (lo que reciben todas las orgs por defecto).
+    const htmlResumen = `
+      <div style="font-family:'Inter',system-ui,sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
+        <h1 style="font-size:20px;font-weight:700;color:#1a1a18;margin:0 0 4px">Nuevo pedido recibido</h1>
+        <p style="font-size:14px;color:#6a6a68;margin:0 0 20px">Cliente: <strong>${esc(clienteNombre)}</strong></p>
+        ${tablaResumen}
+        ${totalesHtml(false)}
+        ${btnYFooter}
+      </div>`;
+
+    return {
+      subject: 'Nuevo pedido de ' + clienteNombre + ' - ' + (empresa || 'Pazque'),
+      html: extra.detallado ? htmlDetallado : htmlResumen,
     };
   },
 

@@ -530,6 +530,10 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
   // el PDF salen en la moneda correcta (S/ Perú, ₲ Paraguay, etc.). Best-effort: si
   // no hay país configurado cae a '$' (UYU, comportamiento histórico).
   let currencySymbol = '$';
+  // Flag por-org: cuerpo del mail de pedido DETALLADO (calca la orden del PDF) en
+  // vez del resumen histórico. Opt-in por brandcfg.mailPedidoDetallado (lo pidió Eric
+  // para su org). Default false → todas las demás orgs quedan como estaban. Sin hardcode.
+  let mailPedidoDetallado = false;
   try {
     const cfgRes = await fetch(
       SB_URL + '/rest/v1/app_config?key=eq.brandcfg&org_id=eq.' + encodeURIComponent(org) + '&select=value&limit=1',
@@ -538,6 +542,7 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
     if (cfgRes.ok) {
       const cfgRows = await cfgRes.json();
       currencySymbol = getTaxConfig(cfgRows?.[0]?.value?.tax_country).currencySymbol || '$';
+      mailPedidoDetallado = cfgRows?.[0]?.value?.mailPedidoDetallado === true;
     }
   } catch { /* símbolo por defecto */ }
   // Precios base + TASA de IVA por producto (para desglosar 10%/22% y armar las
@@ -558,27 +563,40 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
   const { subtotal, descuentoTotal } = sumLineas(lineas);
   const porTasa = ivaPorTasa(items, ivaMap, envioCostoE);
   const iva = Math.round((Number(total) - envioCostoE - subtotal) * 100) / 100;
+  const nroOrden = 'OC-' + String(orderId).slice(0, 8).toUpperCase();
+  const fechaISO = new Date().toISOString();
 
+  // Datos fiscales del cliente para el encabezado. Los usan POR IGUAL el cuerpo del
+  // mail y el PDF adjunto (misma orden de compra, sin dos versiones). Best-effort:
+  // si la consulta falla, el mail/PDF salen sin el bloque fiscal, pero el aviso sale.
+  let clienteFiscal = mapClienteFiscal({}, clienteNombre);
+  try {
+    const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(clienteId || '') + '&select=name,razon_social,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
+    if (cliRes.ok) { const cli = (await cliRes.json())[0]; if (cli) clienteFiscal = mapClienteFiscal(cli, clienteNombre); }
+  } catch { /* sin bloque fiscal */ }
+
+  // El cuerpo del mail calca la orden del PDF: l\u00edneas con c\u00f3digo/precio/descuento,
+  // bloque fiscal del cliente, N\u00ba de orden y fecha. Gen\u00e9rico por-org.
   const tpl = templates.nuevoPedido(clienteNombre || 'Cliente', items, total, empresa, currencySymbol, {
+    detallado: mailPedidoDetallado,
     ivaPorTasa: porTasa, envioCosto: envioCostoE, envioMetodo: envioMetodo || '', subtotal,
+    lineas, cliente: clienteFiscal, descuentoTotal, nroOrden, fecha: fechaISO, notas: notas || '',
   });
 
   // Genera orden de compra en PDF (uso interno) y adjunta. Si falla, el mail va igual.
   let attachments;
   try {
-    const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(clienteId || '') + '&select=name,razon_social,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
-    const cli = (cliRes.ok ? (await cliRes.json())[0] : null) || {};
     const pdfBuf = await generarOrdenPDF({
-      nroOrden: 'OC-' + String(orderId).slice(0, 8).toUpperCase(),
-      fecha: new Date().toISOString(),
+      nroOrden,
+      fecha: fechaISO,
       empresa, currencySymbol,
-      cliente: mapClienteFiscal(cli, clienteNombre),
+      cliente: clienteFiscal,
       lineas, subtotal, descuentoTotal, iva, ivaPorTasa: porTasa, total: Number(total) || 0,
       envioCosto: envioCostoE, envioMetodo: envioMetodo || '',
       notas: notas || '',
     });
     const nombreLimpio = (clienteNombre || 'cliente').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,30);
-    attachments = [{ filename: 'orden-' + nombreLimpio + '-OC-' + String(orderId).slice(0,8).toUpperCase() + '.pdf', content: pdfBuf.toString('base64') }];
+    attachments = [{ filename: 'orden-' + nombreLimpio + '-' + nroOrden + '.pdf', content: pdfBuf.toString('base64') }];
   } catch (pdfErr) {
     log.warn('order-email', 'pdf generation failed (non-fatal)', { error: pdfErr.message });
   }
