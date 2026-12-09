@@ -2370,7 +2370,6 @@ function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, tot
   const ivaTotal = lineasConCalc.reduce((s, l) => s + l.ivaLinea, 0);
   const totalExacto = (Number(subtotalNeto) || 0) + ivaTotal + envC + envI;
   const totalRedondeado = Math.round(totalExacto);
-  const redondeo = Math.round((totalRedondeado - totalExacto) * 100) / 100;
   const totalFinal = redondear ? totalRedondeado : (Number(total) || 0);
   const labelTotal = (redondear && (envC > 0)) ? 'Total a pagar' : 'Total con IVA';
   const fila = (label, val, strong = false) => (
@@ -2387,9 +2386,8 @@ function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, tot
         const ivaDeRate = lineasConCalc.filter(l => l.ivaRate === rate).reduce((s, l) => s + l.ivaLinea, 0);
         return <div key={rate}>{fila(`IVA ${rate}%`, fmt.currency(ivaDeRate))}</div>;
       })}
-      {envC > 0 && fila('Envío' + (envioNombre ? ` (${envioNombre})` : ''), fmt.currency(envC))}
+      {envC > 0 && fila('Envío' + (envioNombre ? ` (${envioNombre})` : '') + ' + IVA 22%', fmt.currency(envC))}
       {envC > 0 && fila('IVA envío (22%)', fmt.currency(envI))}
-      {redondear && redondeo !== 0 && fila('Redondeo', (redondeo > 0 ? '+' : '−') + fmt.currency(Math.abs(redondeo)))}
       <div style={{ borderTop: '1px solid #e8e8e0', paddingTop: 8, marginTop: 2,
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
         <span style={{ fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>{labelTotal}</span>
@@ -2777,7 +2775,6 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   // se sigue mandando al server y se guarda; redondeamos sólo lo que se MUESTRA,
   // igual en el portal y en el PDF. El ajuste se expone como "Redondeo".
   const totalRedondeado = Math.round(totalConEnvio);
-  const redondeoAjuste  = Math.round((totalRedondeado - totalConEnvio) * 100) / 100;
   // Falta elegir método (si la org configuró alguno) o completar el destino de agencia.
   const envioIncompleto = metodosEnvio.length > 0 && (!metodoSelEnvio || (esAgenciaEnvio && !envioDestino.trim()) || repartoBloqueado);
   // Recordar la última elección del cliente (patrón Amazon/Meli): la próxima compra
@@ -3509,12 +3506,6 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                     <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>IVA envío (22%)</span>
                     <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{fmt.currency(envioIva)}</span>
                   </div>
-                  {redondeoAjuste !== 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
-                      <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>Redondeo</span>
-                      <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{(redondeoAjuste > 0 ? '+' : '−') + fmt.currency(Math.abs(redondeoAjuste))}</span>
-                    </div>
-                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6 }}>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>Total a pagar</span>
                     <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.currency(totalRedondeado)}</span>

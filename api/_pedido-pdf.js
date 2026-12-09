@@ -8,12 +8,6 @@ const LINEA = '#e5e5e1';
 function money(sym, n) {
   return (sym || '$') + ' ' + (Number(n) || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-// Monto SIN decimales — para el TOTAL de la orden/factura (criterio de Eric: el
-// total final queda redondeado a peso entero). Las líneas y el subtotal siguen
-// con 2 decimales (money); el ajuste va en la línea "Redondeo".
-function moneyInt(sym, n) {
-  return (sym || '$') + ' ' + Math.round(Number(n) || 0).toLocaleString('es-UY', { maximumFractionDigits: 0 });
-}
 function fecha(iso) {
   try { return new Date(iso || Date.now()).toLocaleDateString('es-UY', { day:'2-digit', month:'2-digit', year:'numeric' }); }
   catch { return ''; }
@@ -116,7 +110,7 @@ export function generarOrdenPDF(data) {
       if (envioCostoPdf > 0) {
         if (y > doc.page.height - 180) { doc.addPage(); y = 48; }
         const nomEnvio = 'Envío' + (data.envioMetodo ? ' — ' + data.envioMetodo : '')
-          + (data.envioDestino ? ' (' + data.envioDestino + ')' : '');
+          + (data.envioDestino ? ' (' + data.envioDestino + ')' : '') + '  + IVA 22%';
         doc.fontSize(9).font('Helvetica').fillColor(OSCURO).text(nomEnvio, cols.prod, y, { width: 200 });
         doc.fillColor(GRIS).text('1', cols.cant, y, { width: 50, align: 'right' });
         doc.text('-', cols.base, y, { width: 60, align: 'right' });
@@ -141,34 +135,28 @@ export function generarOrdenPDF(data) {
         doc.fillColor(bold ? OSCURO : color).text(prefix + money(sym, val), valX, y, { width: valW, align: 'right' });
         y += bold ? 22 : 17;
       };
-      // Subtotal = mercadería + flete (el flete ya figura como línea arriba). El IVA
-      // se desglosa POR TASA (10% / 22%) cuando viene data.ivaPorTasa; si no, cae a
-      // una sola línea "IVA" (data.iva). El TOTAL es el autoritativo (data.total,
-      // lo que paga el cliente) redondeado a peso entero; el ajuste va en "Redondeo",
-      // así Subtotal + IVA (cada tasa) + Redondeo = TOTAL, siempre al centavo.
+      // Mismo criterio que la factura legal (DGI) de Eric: Subtotal = neto imponible
+      // (mercadería + flete), IVA EXACTO por tasa (imponible de la tasa × tasa), y el
+      // TOTAL redondeado a peso entero (mostrado como "X,00"). SIN línea de ajuste: la
+      // diferencia de centavos del redondeo queda silenciosa, igual que en su factura.
       const subtotalConEnvio = (Number(data.subtotal) || 0) + envioCostoPdf;
-      const porTasa = data.ivaPorTasa && typeof data.ivaPorTasa === 'object' ? data.ivaPorTasa : null;
+      const totalRedondeado = Math.round(data.total != null ? Number(data.total) : subtotalConEnvio);
+      const porTasa = data.ivaPorTasa && typeof data.ivaPorTasa === 'object' && Object.keys(data.ivaPorTasa).length
+        ? data.ivaPorTasa : null;
       const ratesOrden = porTasa ? Object.keys(porTasa).map(Number).filter(r => r > 0).sort((a, b) => a - b) : [];
-      const ivaMostrado = porTasa
-        ? ratesOrden.reduce((s, r) => s + (Number(porTasa[r]) || 0), 0)
-        : (Number(data.iva) || 0);
-      const totalExacto = (data.total != null ? Number(data.total) : (subtotalConEnvio + ivaMostrado));
-      const totalRedondeado = Math.round(totalExacto);
-      const redondeo = Math.round((totalRedondeado - subtotalConEnvio - ivaMostrado) * 100) / 100;
       totRow('Subtotal', subtotalConEnvio);
       if (Number(data.descuentoTotal) > 0) totRow('Descuento', data.descuentoTotal, { color: VERDE, prefix: '-' });
       if (porTasa && ratesOrden.length) {
         ratesOrden.forEach(r => totRow('IVA ' + r + '%', porTasa[r]));
       } else {
-        totRow('IVA', ivaMostrado);
+        totRow('IVA', Number(data.iva) || 0);
       }
-      if (redondeo !== 0) totRow('Redondeo', Math.abs(redondeo), { prefix: redondeo > 0 ? '+' : '-' });
       doc.moveTo(labelX, y + 2).lineTo(right, y + 2).strokeColor(VERDE).lineWidth(1.5).stroke();
       y += 10;
-      // TOTAL sin decimales (redondeado). Se arma a mano para usar moneyInt.
+      // TOTAL redondeado a peso entero, mostrado con 2 decimales (… ,00) como la factura.
       doc.fontSize(12).font('Helvetica-Bold').fillColor(OSCURO);
       doc.text('TOTAL', labelX, y, { width: labelW, align: 'right' });
-      doc.text(moneyInt(sym, totalRedondeado), valX, y, { width: valW, align: 'right' });
+      doc.text(money(sym, totalRedondeado), valX, y, { width: valW, align: 'right' });
       y += 22;
 
       if (data.notas) {

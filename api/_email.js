@@ -65,28 +65,25 @@ export async function sendEmail({ to, subject, html, attachments, fromName, repl
 
 export const templates = {
   // extra (opcional): { ivaPorTasa:{10:n,22:n}, envioCosto, envioMetodo, subtotal }
-  // El cuerpo refleja LO MISMO que la orden en PDF adjunta (para que no lleguen
-  // dos números distintos): flete como una línea más, IVA desglosado por tasa
-  // (10% / 22%) y total redondeado a peso entero, con "Redondeo" cuadrando.
+  // El cuerpo refleja LO MISMO que la orden en PDF adjunta (para que no lleguen dos
+  // números distintos) y calca la factura legal (DGI): flete como una línea más,
+  // IVA EXACTO por tasa (10% / 22%) y TOTAL redondeado a peso entero (mostrado X,00),
+  // sin línea de ajuste — la diferencia de centavos queda silenciosa, como la factura.
   nuevoPedido: (clienteNombre, items, total, empresa, currencySymbol, extra = {}) => {
     const sym = esc(currencySymbol || '$');
     const money2 = (n) => sym + ' ' + (Number(n) || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const moneyInt = (n) => sym + ' ' + Math.round(Number(n) || 0).toLocaleString('es-UY', { maximumFractionDigits: 0 });
     const subtotalMerc = extra.subtotal != null
       ? Number(extra.subtotal)
       : (items || []).reduce((s, it) => s + Number(it.subtotal || 0), 0);
     const envio = Math.max(0, Number(extra.envioCosto) || 0);
     const subtotalConEnvio = subtotalMerc + envio;
-    const porTasa = (extra.ivaPorTasa && typeof extra.ivaPorTasa === 'object') ? extra.ivaPorTasa : null;
-    const rates = porTasa ? Object.keys(porTasa).map(Number).filter(r => r > 0).sort((a, b) => a - b) : [];
-    const ivaMostrado = porTasa
-      ? rates.reduce((s, r) => s + (Number(porTasa[r]) || 0), 0)
-      : (Number(total || 0) - subtotalMerc);
     const totalRed = Math.round(Number(total || 0));
-    const redondeo = Math.round((totalRed - subtotalConEnvio - ivaMostrado) * 100) / 100;
+    const porTasa = (extra.ivaPorTasa && typeof extra.ivaPorTasa === 'object' && Object.keys(extra.ivaPorTasa).length) ? extra.ivaPorTasa : null;
+    const rates = porTasa ? Object.keys(porTasa).map(Number).filter(r => r > 0).sort((a, b) => a - b) : [];
+    const ivaUnico = Math.round((Number(total || 0) - subtotalConEnvio) * 100) / 100;
     const filaTot = (label, val, strong = false) =>
       `<div style="display:flex;justify-content:space-between;margin-bottom:${strong ? 0 : 4}px${strong ? ';font-size:16px;font-weight:700;color:#1a1a18' : ''}"><span>${label}</span><span>${val}</span></div>`;
-    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '');
+    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '') + ' + IVA 22%';
     return {
     subject: 'Nuevo pedido de ' + clienteNombre + ' - ' + (empresa || 'Pazque'),
     html: `
@@ -120,9 +117,8 @@ export const templates = {
           ${filaTot('Subtotal', money2(subtotalConEnvio))}
           ${porTasa && rates.length
             ? rates.map(r => filaTot('IVA ' + r + '%', money2(porTasa[r]))).join('')
-            : filaTot('IVA', money2(ivaMostrado))}
-          ${redondeo !== 0 ? filaTot('Redondeo', (redondeo > 0 ? '+' : '−') + money2(Math.abs(redondeo))) : ''}
-          <div style="border-top:1px solid #e8e8e0;margin-top:6px;padding-top:6px">${filaTot('Total', moneyInt(totalRed), true)}</div>
+            : filaTot('IVA', money2(ivaUnico))}
+          <div style="border-top:1px solid #e8e8e0;margin-top:6px;padding-top:6px">${filaTot('Total', money2(totalRed), true)}</div>
         </div>
         <a href="https://pazque.com/app/portal" style="display:inline-block;margin-top:24px;padding:12px 28px;background:#059669;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px">
           Ver pedido en Pazque
