@@ -3356,6 +3356,9 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                   <div style={{ fontSize: 13, fontWeight: 500, color: '#1a1a18' }}>
                     Envío{metodoSelEnvio?.nombre ? ` — ${metodoSelEnvio.nombre}` : ''}
                   </div>
+                  <div style={{ fontSize: 11, color: '#6a6a68', marginTop: 2 }}>
+                    <span style={{ color: '#c0c0b8' }}>IVA 22%</span>
+                  </div>
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#1a1a18' }}>{fmt.currency(envioCosto)}</div>
               </div>
@@ -3745,6 +3748,9 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               <div style={{ flex: 1, paddingRight: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: '#1a1a18' }}>
                   Envío{(doneSnap ? doneSnap.envioNombre : (metodoSelEnvio?.nombre || '')) ? ` — ${doneSnap ? doneSnap.envioNombre : metodoSelEnvio?.nombre}` : ''}
+                </div>
+                <div style={{ fontSize: 11, color: '#6a6a68', marginTop: 2 }}>
+                  <span style={{ color: '#c0c0b8' }}>IVA 22%</span>
                 </div>
               </div>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#1a1a18' }}>
