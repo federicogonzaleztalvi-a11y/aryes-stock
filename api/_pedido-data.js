@@ -60,6 +60,27 @@ export function sumLineas(lineas) {
   return { subtotal, descuentoTotal };
 }
 
+// IVA desglosado POR TASA (10%, 22%, …) para la orden/factura y el mail. Para cada
+// item: su neto (subtotal de línea) × su tasa (ivaMap[uuid], en %). El flete (envío
+// NETO) tributa 22% y se suma al tramo 22%. Redondeo por tasa (criterio de factura),
+// así cada fila de IVA es la real de esa tasa. Devuelve { 10: n, 22: n, … } en pesos.
+export function ivaPorTasa(items, ivaMap = {}, envioCosto = 0) {
+  const pidOf = (i) => i.id || i.productId || i.productoId;
+  const netoPorTasa = {};
+  (items || []).forEach((i) => {
+    const rate = Number(ivaMap[pidOf(i)] != null ? ivaMap[pidOf(i)] : 0) || 0;
+    if (rate <= 0) return;
+    netoPorTasa[rate] = (netoPorTasa[rate] || 0) + (Number(i.subtotal) || 0);
+  });
+  const env = Math.max(0, Number(envioCosto) || 0);
+  if (env > 0) netoPorTasa[22] = (netoPorTasa[22] || 0) + env; // flete: IVA 22%
+  const out = {};
+  for (const r of Object.keys(netoPorTasa)) {
+    out[r] = Math.round(netoPorTasa[r] * Number(r)) / 100; // neto × (tasa/100), a 2 decimales
+  }
+  return out;
+}
+
 // Datos fiscales del cliente para el encabezado del PDF.
 // fallbackNombre cubre el caso del email (usa el nombre del pedido si el
 // cliente no trae name); en el comprobante se omite y queda cli.name tal cual.

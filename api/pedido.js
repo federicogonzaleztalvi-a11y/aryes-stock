@@ -11,7 +11,7 @@ import { checkRateLimit } from './_rate-limit.js';
 import { log, withObservability } from './_log.js';
 import { setCorsHeaders } from './_cors.js';
 import { generarOrdenPDF } from './_pedido-pdf.js';
-import { buildLineas, sumLineas, mapClienteFiscal } from './_pedido-data.js';
+import { buildLineas, sumLineas, mapClienteFiscal, ivaPorTasa } from './_pedido-data.js';
 import { sendEmail, templates } from './_email.js';
 // Formateo de la fecha de entrega para el comprobante (misma lógica pura que el
 // portal → el cliente ve la MISMA fecha en el checkout y en el PDF).
@@ -87,7 +87,21 @@ async function buildComprobantePdf(session, orderId) {
   const cli = data.cliente || {};
   // precios base (del RPC)
   const baseMap = {};
-  (data.productos || []).forEach(p => { baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' }; });
+  const ivaMap = {};
+  (data.productos || []).forEach(p => {
+    baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' };
+    if (p.iva_rate != null) ivaMap[p.uuid] = Number(p.iva_rate);
+  });
+  // Si la RPC no trajo iva_rate, lo buscamos por REST (para desglosar 10%/22%).
+  if (!Object.keys(ivaMap).length) {
+    const ids = orderItems.map(i => i.id || i.productId || i.productoId).filter(Boolean);
+    if (ids.length) {
+      try {
+        const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,iva_rate', hdr);
+        if (prRes.ok) (await prRes.json()).forEach(p => { ivaMap[p.uuid] = p.iva_rate != null ? Number(p.iva_rate) : 0; });
+      } catch { /* sin desglose por tasa */ }
+    }
+  }
   const lineas = buildLineas(orderItems, baseMap);
   const { subtotal, descuentoTotal } = sumLineas(lineas);
   const total = Number(pedido.total) || subtotal;
@@ -96,6 +110,7 @@ async function buildComprobantePdf(session, orderId) {
   // + IVA flete; el flete neto se muestra como línea aparte.
   const envioCosto = Number(pedido.envio_costo) || 0;
   const iva = Math.round((total - envioCosto - subtotal) * 100) / 100;
+  const porTasa = ivaPorTasa(orderItems, ivaMap, envioCosto);
   const ref = 'OC-' + String(orderId).slice(0, 8).toUpperCase();
   const currencySymbol = await orgCurrencySymbol(session.org_id, hdr);
   const pdfBuf = await generarOrdenPDF({
@@ -108,7 +123,7 @@ async function buildComprobantePdf(session, orderId) {
     empresa, currencySymbol,
     cliente: mapClienteFiscal(cli),
     entregaEstimada: fechaEntregaLabel(pedido.fecha_entrega_estimada),
-    lineas, subtotal, descuentoTotal, iva, total,
+    lineas, subtotal, descuentoTotal, iva, ivaPorTasa: porTasa, total,
     envioCosto, envioMetodo: pedido.envio_metodo || '', envioDestino: pedido.envio_destino || '',
     notas: pedido.notas || '',
   });
@@ -128,15 +143,20 @@ async function buildPreviewPdf(session, items, notas, total, envioCosto = 0, env
   const cli = (cliRes.ok ? (await cliRes.json())[0] : null) || {};
   const ids = (items || []).map(i => i.id || i.productId).filter(Boolean);
   let baseMap = {};
+  const ivaMap = {};
   if (ids.length) {
-    const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo', hdr);
-    if (prRes.ok) (await prRes.json()).forEach(p => { baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' }; });
+    const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo,iva_rate', hdr);
+    if (prRes.ok) (await prRes.json()).forEach(p => {
+      baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' };
+      ivaMap[p.uuid] = p.iva_rate != null ? Number(p.iva_rate) : 0;
+    });
   }
   const lineas = buildLineas(items, baseMap);
   const { subtotal, descuentoTotal } = sumLineas(lineas);
   const tot = Number(total) || subtotal;
   const envioC = Math.max(0, Number(envioCosto) || 0);
   const iva = Math.round((tot - envioC - subtotal) * 100) / 100;
+  const porTasa = ivaPorTasa(items, ivaMap, envioC);
   const currencySymbol = await orgCurrencySymbol(session.org_id, hdr);
   const pdfBuf = await generarOrdenPDF({
     titulo: 'Orden de compra (vista previa)',
@@ -147,7 +167,7 @@ async function buildPreviewPdf(session, items, notas, total, envioCosto = 0, env
     fecha: new Date().toISOString(),
     empresa, currencySymbol,
     cliente: mapClienteFiscal(cli),
-    lineas, subtotal, descuentoTotal, iva, total: tot,
+    lineas, subtotal, descuentoTotal, iva, ivaPorTasa: porTasa, total: tot,
     envioCosto: envioC, envioMetodo: envioMetodo || '',
     notas: notas || '',
   });
@@ -276,7 +296,7 @@ async function handler(req, res) {
       if (!built) return res.status(404).json({ error: 'Pedido no encontrado' });
       const tpl = templates.comprobanteCliente(built.empresa, built.ref, built.total);
       const sent = await sendEmail({
-        to: dest, subject: tpl.subject, html: tpl.html,
+        to: dest, fromName: built.empresa, subject: tpl.subject, html: tpl.html,
         attachments: [{ filename: built.filename, content: built.pdfBuf.toString('base64') }],
       });
       if (!sent) return res.status(502).json({ error: 'No se pudo enviar el email. Revisá la dirección e intentá de nuevo.' });

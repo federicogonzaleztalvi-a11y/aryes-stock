@@ -30,7 +30,7 @@ import webpush from 'web-push';
 import { log } from './_log.js';
 import { sendEmail, templates } from './_email.js';
 import { generarOrdenPDF } from './_pedido-pdf.js';
-import { buildLineas, sumLineas, mapClienteFiscal } from './_pedido-data.js';
+import { buildLineas, sumLineas, mapClienteFiscal, ivaPorTasa } from './_pedido-data.js';
 // Fix #4: revalidación de precio server-side. Fuente de verdad = catálogo del
 // cliente (getCatalogoCliente) + misma matemática del carrito (_pricing.js).
 import { getCatalogoCliente } from './_catalog.js';
@@ -540,28 +540,40 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
       currencySymbol = getTaxConfig(cfgRows?.[0]?.value?.tax_country).currencySymbol || '$';
     }
   } catch { /* símbolo por defecto */ }
-  const tpl = templates.nuevoPedido(clienteNombre || 'Cliente', items, total, empresa, currencySymbol);
+  // Precios base + TASA de IVA por producto (para desglosar 10%/22% y armar las
+  // líneas). Best-effort: si falla, el mail/PDF salen sin desglose por tasa.
+  const ids = (items || []).map(i => i.id || i.productId || i.productoId).filter(Boolean);
+  let baseMap = {};
+  const ivaMap = {};
+  if (ids.length) {
+    try {
+      const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo,iva_rate', hdr);
+      if (prRes.ok) (await prRes.json()).forEach(p => {
+        baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' };
+        ivaMap[p.uuid] = p.iva_rate != null ? Number(p.iva_rate) : 0;
+      });
+    } catch { /* sin desglose por tasa */ }
+  }
+  const lineas = buildLineas(items, baseMap);
+  const { subtotal, descuentoTotal } = sumLineas(lineas);
+  const porTasa = ivaPorTasa(items, ivaMap, envioCostoE);
+  const iva = Math.round((Number(total) - envioCostoE - subtotal) * 100) / 100;
+
+  const tpl = templates.nuevoPedido(clienteNombre || 'Cliente', items, total, empresa, currencySymbol, {
+    ivaPorTasa: porTasa, envioCosto: envioCostoE, envioMetodo: envioMetodo || '', subtotal,
+  });
 
   // Genera orden de compra en PDF (uso interno) y adjunta. Si falla, el mail va igual.
   let attachments;
   try {
     const cliRes = await fetch(SB_URL + '/rest/v1/clients?id=eq.' + encodeURIComponent(clienteId || '') + '&select=name,razon_social,codigo,rut,address,ciudad,horario_desde,horario_hasta,zona_entrega,cond_pago&limit=1', hdr);
     const cli = (cliRes.ok ? (await cliRes.json())[0] : null) || {};
-    const ids = (items || []).map(i => i.id || i.productId || i.productoId).filter(Boolean);
-    let baseMap = {};
-    if (ids.length) {
-      const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo', hdr);
-      if (prRes.ok) (await prRes.json()).forEach(p => { baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' }; });
-    }
-    const lineas = buildLineas(items, baseMap);
-    const { subtotal, descuentoTotal } = sumLineas(lineas);
-    const iva = Math.round((Number(total) - envioCostoE - subtotal) * 100) / 100;
     const pdfBuf = await generarOrdenPDF({
       nroOrden: 'OC-' + String(orderId).slice(0, 8).toUpperCase(),
       fecha: new Date().toISOString(),
       empresa, currencySymbol,
       cliente: mapClienteFiscal(cli, clienteNombre),
-      lineas, subtotal, descuentoTotal, iva, total: Number(total) || 0,
+      lineas, subtotal, descuentoTotal, iva, ivaPorTasa: porTasa, total: Number(total) || 0,
       envioCosto: envioCostoE, envioMetodo: envioMetodo || '',
       notas: notas || '',
     });

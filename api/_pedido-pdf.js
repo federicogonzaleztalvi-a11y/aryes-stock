@@ -141,17 +141,27 @@ export function generarOrdenPDF(data) {
         doc.fillColor(bold ? OSCURO : color).text(prefix + money(sym, val), valX, y, { width: valW, align: 'right' });
         y += bold ? 22 : 17;
       };
-      // Subtotal = mercadería + flete (el flete ya figura como línea arriba). IVA
-      // exacto (incluye el del flete). El total se redondea a peso entero y el
-      // ajuste se muestra en "Redondeo", así Subtotal + IVA + Redondeo = TOTAL.
+      // Subtotal = mercadería + flete (el flete ya figura como línea arriba). El IVA
+      // se desglosa POR TASA (10% / 22%) cuando viene data.ivaPorTasa; si no, cae a
+      // una sola línea "IVA" (data.iva). El TOTAL es el autoritativo (data.total,
+      // lo que paga el cliente) redondeado a peso entero; el ajuste va en "Redondeo",
+      // así Subtotal + IVA (cada tasa) + Redondeo = TOTAL, siempre al centavo.
       const subtotalConEnvio = (Number(data.subtotal) || 0) + envioCostoPdf;
-      const ivaExacto = Number(data.iva) || 0;
-      const totalExacto = subtotalConEnvio + ivaExacto;
+      const porTasa = data.ivaPorTasa && typeof data.ivaPorTasa === 'object' ? data.ivaPorTasa : null;
+      const ratesOrden = porTasa ? Object.keys(porTasa).map(Number).filter(r => r > 0).sort((a, b) => a - b) : [];
+      const ivaMostrado = porTasa
+        ? ratesOrden.reduce((s, r) => s + (Number(porTasa[r]) || 0), 0)
+        : (Number(data.iva) || 0);
+      const totalExacto = (data.total != null ? Number(data.total) : (subtotalConEnvio + ivaMostrado));
       const totalRedondeado = Math.round(totalExacto);
-      const redondeo = Math.round((totalRedondeado - totalExacto) * 100) / 100;
+      const redondeo = Math.round((totalRedondeado - subtotalConEnvio - ivaMostrado) * 100) / 100;
       totRow('Subtotal', subtotalConEnvio);
       if (Number(data.descuentoTotal) > 0) totRow('Descuento', data.descuentoTotal, { color: VERDE, prefix: '-' });
-      totRow('IVA', ivaExacto);
+      if (porTasa && ratesOrden.length) {
+        ratesOrden.forEach(r => totRow('IVA ' + r + '%', porTasa[r]));
+      } else {
+        totRow('IVA', ivaMostrado);
+      }
       if (redondeo !== 0) totRow('Redondeo', Math.abs(redondeo), { prefix: redondeo > 0 ? '+' : '-' });
       doc.moveTo(labelX, y + 2).lineTo(right, y + 2).strokeColor(VERDE).lineWidth(1.5).stroke();
       y += 10;

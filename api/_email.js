@@ -1,6 +1,21 @@
 // api/_email.js — Email helper via Resend
 const RESEND_KEY = process.env.RESEND_API_KEY;
-const FROM = 'Pazque <noreply@pazque.com>';
+const FROM_ADDR = 'noreply@pazque.com';
+const FROM = 'Pazque <' + FROM_ADDR + '>';
+
+// Remitente visible. Para los mails que recibe el CLIENTE de una distribuidora
+// (carrito, reactivación, cobranzas, reposición, comprobante), mostramos el nombre
+// de ESA distribuidora → white-label en la bandeja de entrada, manteniendo el
+// dominio pazque.com (SPF/DKIM intactos, sin costo, sin Resend Pro). El sufijo
+// "(vía Pazque)" es honesto y evita que parezca spoofing/phishing. Sin fromName
+// (mails internos o Pazque→distribuidora) → remitente global "Pazque".
+// Se sanitiza el display name: fuera comillas/ángulos/backslash/saltos de línea
+// (rompen el header From), y se recorta para no desbordar.
+function buildFrom(fromName) {
+  if (!fromName) return FROM;
+  const clean = String(fromName).replace(/["\\<>\r\n]/g, '').trim().slice(0, 60);
+  return clean ? '"' + clean + ' (vía Pazque)" <' + FROM_ADDR + '>' : FROM;
+}
 
 // HTML-escape para valores interpolados en los templates. Sin esto, un nombre de
 // cliente o producto con "<script>"/HTML se inyecta en el email del admin (XSS
@@ -14,16 +29,27 @@ function esc(v) {
     .replace(/'/g, '&#39;');
 }
 
-export async function sendEmail({ to, subject, html, attachments }) {
+// ¿Es un email con pinta válida? (para no mandar un reply_to roto a Resend).
+const EMAIL_OK = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
+
+export async function sendEmail({ to, subject, html, attachments, fromName, replyTo }) {
   if (!RESEND_KEY) {
     console.warn('[email] RESEND_API_KEY not configured — skipping email');
     return null;
   }
+  // reply_to por-org: cuando el cliente responde (p.ej. a una cobranza) la
+  // respuesta va al buzón del DISTRIBUIDOR, no al noreply muerto de Pazque.
+  // Solo si es un email válido; si no, se omite (comportamiento histórico).
+  const reply = EMAIL_OK(replyTo) ? String(replyTo).trim() : null;
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + RESEND_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: FROM, to, subject, html, ...(attachments ? { attachments } : {}) }),
+      body: JSON.stringify({
+        from: buildFrom(fromName), to, subject, html,
+        ...(reply ? { reply_to: reply } : {}),
+        ...(attachments ? { attachments } : {}),
+      }),
     });
     if (!r.ok) {
       const err = await r.text();
@@ -38,7 +64,30 @@ export async function sendEmail({ to, subject, html, attachments }) {
 }
 
 export const templates = {
-  nuevoPedido: (clienteNombre, items, total, empresa, currencySymbol) => ({
+  // extra (opcional): { ivaPorTasa:{10:n,22:n}, envioCosto, envioMetodo, subtotal }
+  // El cuerpo refleja LO MISMO que la orden en PDF adjunta (para que no lleguen
+  // dos números distintos): flete como una línea más, IVA desglosado por tasa
+  // (10% / 22%) y total redondeado a peso entero, con "Redondeo" cuadrando.
+  nuevoPedido: (clienteNombre, items, total, empresa, currencySymbol, extra = {}) => {
+    const sym = esc(currencySymbol || '$');
+    const money2 = (n) => sym + ' ' + (Number(n) || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const moneyInt = (n) => sym + ' ' + Math.round(Number(n) || 0).toLocaleString('es-UY', { maximumFractionDigits: 0 });
+    const subtotalMerc = extra.subtotal != null
+      ? Number(extra.subtotal)
+      : (items || []).reduce((s, it) => s + Number(it.subtotal || 0), 0);
+    const envio = Math.max(0, Number(extra.envioCosto) || 0);
+    const subtotalConEnvio = subtotalMerc + envio;
+    const porTasa = (extra.ivaPorTasa && typeof extra.ivaPorTasa === 'object') ? extra.ivaPorTasa : null;
+    const rates = porTasa ? Object.keys(porTasa).map(Number).filter(r => r > 0).sort((a, b) => a - b) : [];
+    const ivaMostrado = porTasa
+      ? rates.reduce((s, r) => s + (Number(porTasa[r]) || 0), 0)
+      : (Number(total || 0) - subtotalMerc);
+    const totalRed = Math.round(Number(total || 0));
+    const redondeo = Math.round((totalRed - subtotalConEnvio - ivaMostrado) * 100) / 100;
+    const filaTot = (label, val, strong = false) =>
+      `<div style="display:flex;justify-content:space-between;margin-bottom:${strong ? 0 : 4}px${strong ? ';font-size:16px;font-weight:700;color:#1a1a18' : ''}"><span>${label}</span><span>${val}</span></div>`;
+    const envioLabel = 'Envío' + (extra.envioMetodo ? ' — ' + esc(extra.envioMetodo) : '');
+    return {
     subject: 'Nuevo pedido de ' + clienteNombre + ' - ' + (empresa || 'Pazque'),
     html: `
       <div style="font-family:'Inter',system-ui,sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
@@ -57,21 +106,31 @@ export const templates = {
               <tr style="border-bottom:1px solid #f4f4f0">
                 <td style="padding:8px 0">${esc(it.nombre || it.productName || '')}</td>
                 <td style="padding:8px 0;text-align:center">${esc(it.cantidad || it.qty || 0)} ${esc(it.unidad || it.unit || '')}</td>
-                <td style="padding:8px 0;text-align:right">${esc(currencySymbol || '$')} ${Math.round(Number(it.subtotal || 0))}</td>
+                <td style="padding:8px 0;text-align:right">${money2(it.subtotal || 0)}</td>
               </tr>`).join('')}
+            ${envio > 0 ? `
+              <tr style="border-bottom:1px solid #f4f4f0">
+                <td style="padding:8px 0">${envioLabel}</td>
+                <td style="padding:8px 0;text-align:center">1</td>
+                <td style="padding:8px 0;text-align:right">${money2(envio)}</td>
+              </tr>` : ''}
           </tbody>
         </table>
-        <div style="margin-top:16px;padding-top:12px;border-top:2px solid #efefeb;font-size:14px;color:#4b4b48">
-          <div style="text-align:right;margin-bottom:4px">Subtotal: ${esc(currencySymbol || '$')} ${Math.round((items || []).reduce((s,it)=>s+Number(it.subtotal||0),0))}</div>
-          <div style="text-align:right;margin-bottom:8px">IVA: ${esc(currencySymbol || '$')} ${Math.round(Number(total || 0) - (items || []).reduce((s,it)=>s+Number(it.subtotal||0),0))}</div>
-          <div style="text-align:right;font-size:16px;font-weight:700;color:#1a1a18">Total: ${esc(currencySymbol || '$')} ${Math.round(Number(total || 0))}</div>
+        <div style="margin-top:16px;padding-top:12px;border-top:2px solid #efefeb;font-size:14px;color:#4b4b48;text-align:right">
+          ${filaTot('Subtotal', money2(subtotalConEnvio))}
+          ${porTasa && rates.length
+            ? rates.map(r => filaTot('IVA ' + r + '%', money2(porTasa[r]))).join('')
+            : filaTot('IVA', money2(ivaMostrado))}
+          ${redondeo !== 0 ? filaTot('Redondeo', (redondeo > 0 ? '+' : '−') + money2(Math.abs(redondeo))) : ''}
+          <div style="border-top:1px solid #e8e8e0;margin-top:6px;padding-top:6px">${filaTot('Total', moneyInt(totalRed), true)}</div>
         </div>
         <a href="https://pazque.com/app/portal" style="display:inline-block;margin-top:24px;padding:12px 28px;background:#059669;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px">
           Ver pedido en Pazque
         </a>
         <p style="font-size:12px;color:#9a9a98;margin-top:28px">Pazque - Notificacion automatica de pedido.</p>
       </div>`,
-  }),
+    };
+  },
 
   // Mail al DISTRIBUIDOR cuando un prospecto deja sus datos en el portal
   // (captación Camino B). Incluye la fuente de campaña (utm/fbclid) para saber
