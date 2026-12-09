@@ -215,12 +215,17 @@ async function fetchServerCart(token) {
     return d && d.items && typeof d.items === 'object' && !Array.isArray(d.items) ? d.items : null;
   } catch { return null; }
 }
-async function saveServerCart(token, items) {
+// keepalive: para el vaciado tras confirmar un pedido. Si el cliente cierra la
+// PWA al ver la pantalla de confirmación, un fetch normal se abortaría; con
+// keepalive el navegador igual despacha el request y el carrito del servidor
+// queda vacío (si no, al re-entrar se re-adopta el carrito "fantasma").
+async function saveServerCart(token, items, keepalive = false) {
   try {
     await fetch(`${API}/api/cart`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ items }),
+      keepalive,
     });
   } catch { /* sin red → queda en localStorage hasta el próximo guardado */ }
 }
@@ -2998,6 +3003,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
         // fantasma si el cliente cierra la app en la confirmación.
         setDoneSnap({ lineasConCalc, subtotalNeto, total, envioCosto, envioIva, envioNombre: metodoSelEnvio?.nombre || '' });
         if (onCartClear) onCartClear();
+        // Vaciar el carrito del servidor YA (no esperar el debounce de 800ms): si
+        // el cliente cierra la PWA al ver la confirmación, el debounce no corre y
+        // el carrito queda en el server → al re-entrar se re-adopta el "fantasma".
+        // keepalive para que el request sobreviva al cierre de la pestaña/app.
+        if (session?.token) saveServerCart(session.token, {}, true);
         setShowPreview(false);
         setDone(true);
       }
