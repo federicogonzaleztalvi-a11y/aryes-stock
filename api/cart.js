@@ -126,16 +126,45 @@ async function handler(req, res) {
   // idéntico, no tocamos nada (ni updated_at ni reminder_stage): un no-op no es
   // "tocar el carrito". (Ver cron-carrito-abandonado.js)
   let prevItems = null;
+  let clearedItems = null;
+  let clearedAt = null;
   try {
     const prevRes = await fetch(
-      `${SB_URL}/rest/v1/portal_carts?org_id=eq.${encodeURIComponent(org)}&client_id=eq.${encodeURIComponent(clienteId)}&select=items&limit=1`,
+      `${SB_URL}/rest/v1/portal_carts?org_id=eq.${encodeURIComponent(org)}&client_id=eq.${encodeURIComponent(clienteId)}&select=items,cleared_items,cleared_at&limit=1`,
       { headers: svcH }
     );
     if (prevRes.ok) {
       const prevRows = await prevRes.json();
-      prevItems = Array.isArray(prevRows) && prevRows[0] ? (prevRows[0].items || {}) : {};
+      const r0 = Array.isArray(prevRows) && prevRows[0] ? prevRows[0] : null;
+      prevItems    = r0 ? (r0.items || {}) : {};
+      clearedItems = r0 ? r0.cleared_items : null;
+      clearedAt    = r0 ? r0.cleared_at : null;
     }
   } catch { /* si falla la lectura, seguimos y tratamos como cambio (lado seguro) */ }
+
+  const nowCount = Object.keys(items).length;
+
+  // ── TOMBSTONE: no dejar resucitar un carrito recién limpiado ──
+  // Cuando el carrito se limpia (confirmar pedido, o limpieza manual) guardamos
+  // QUÉ se limpió (cleared_items) y CUÁNDO (cleared_at). Un cliente en código
+  // viejo re-sube su localStorage al cargar el portal; si eso es EXACTAMENTE lo
+  // que limpiamos, el carrito guardado sigue vacío, y estamos dentro de la
+  // ventana, lo ignoramos → el carrito queda vacío (no revive el fantasma). Un
+  // carrito distinto (reconstruir, editar, agregar algo nuevo) SÍ se acepta y
+  // borra el tombstone, así reordenar sigue funcionando. Es la red del lado
+  // servidor para los dispositivos que todavía no tomaron la versión nueva.
+  const TOMBSTONE_TTL_MS = 12 * 3600 * 1000;
+  if (
+    prevItems !== null &&
+    nowCount > 0 &&
+    Object.keys(prevItems).length === 0 &&
+    clearedItems && clearedAt &&
+    (Date.now() - new Date(clearedAt).getTime()) < TOMBSTONE_TTL_MS &&
+    sameItems(sanitizeItems(clearedItems), items)
+  ) {
+    log.info('cart', 'tombstone block', { org, client: clienteId, n: nowCount });
+    return res.status(200).json({ ok: true, blocked: 'tombstone' });
+  }
 
   if (prevItems !== null && sameItems(prevItems, items)) {
     return res.status(200).json({ ok: true, unchanged: true });
@@ -148,6 +177,21 @@ async function handler(req, res) {
     updated_at: new Date().toISOString(),
   };
 
+  // Gestión del tombstone en el upsert (merge-duplicates: las columnas que NO
+  // mandamos conservan su valor en la fila existente).
+  if (nowCount === 0) {
+    // Limpieza: recordar lo que se limpió. Si ya venía vacío, conservar el
+    // tombstone previo (no pisarlo con null).
+    if (prevItems && Object.keys(prevItems).length > 0) {
+      row.cleared_items = prevItems;
+      row.cleared_at = new Date().toISOString();
+    }
+  } else {
+    // Carrito real nuevo/distinto aceptado → borrar el tombstone.
+    row.cleared_items = null;
+    row.cleared_at = null;
+  }
+
   // Recordatorio UNA SOLA VEZ por carrito (decisión de Federico): el aviso se
   // arma sólo cuando arranca una sesión nueva (carrito que pasa de VACÍO a con
   // items) o cuando se vacía. Editar un carrito que ya tenía items NO lo re-arma,
@@ -157,7 +201,6 @@ async function handler(req, res) {
   // reminded_at ya seteado, no vuelve a mandar). Si no pudimos leer el carrito
   // previo (prevItems null) NO reiniciamos: lado seguro anti-spam.
   const prevCount = prevItems ? Object.keys(prevItems).length : 0;
-  const nowCount  = Object.keys(items).length;
   const prevKnown = prevItems !== null;
   if (nowCount === 0 || (prevKnown && prevCount === 0 && nowCount > 0)) {
     row.reminder_stage = 0;

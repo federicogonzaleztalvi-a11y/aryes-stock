@@ -3541,12 +3541,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               })()}
               {envioCosto > 0 && (
                 <div style={{ marginTop: 12, borderTop: '1px solid #ececec', paddingTop: 10 }}>
+                  {/* Solo el total: el costo de envío ya se comunica en el chip del
+                      método ("DAC · +$X + IVA"). El desglose (subtotal/IVA/envío como
+                      ítem) va en el paso Confirmar. Evita la línea de envío duplicada
+                      y confusa encima del total. */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <span style={{ fontSize: 13, color: '#1a1a18', fontFamily: SANS }}>Envío ({metodoSelEnvio.nombre})</span>
-                    <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>{fmt.currency(envioCosto)}</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: GRAY, fontFamily: SANS, marginTop: 2 }}>IVA incluido en el total</div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6 }}>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>Total a pagar</span>
                     <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.currency(totalRedondeado)}</span>
                   </div>
