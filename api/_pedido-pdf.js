@@ -8,6 +8,12 @@ const LINEA = '#e5e5e1';
 function money(sym, n) {
   return (sym || '$') + ' ' + (Number(n) || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+// Monto SIN decimales — para el TOTAL de la orden/factura (criterio de Eric: el
+// total final queda redondeado a peso entero). Las líneas y el subtotal siguen
+// con 2 decimales (money); el ajuste va en la línea "Redondeo".
+function moneyInt(sym, n) {
+  return (sym || '$') + ' ' + Math.round(Number(n) || 0).toLocaleString('es-UY', { maximumFractionDigits: 0 });
+}
 function fecha(iso) {
   try { return new Date(iso || Date.now()).toLocaleDateString('es-UY', { day:'2-digit', month:'2-digit', year:'numeric' }); }
   catch { return ''; }
@@ -103,6 +109,24 @@ export function generarOrdenPDF(data) {
         y += Math.max(h, 12) + 6;
       });
 
+      // Flete (agencia / DAC) como una línea MÁS al final de los productos: entra
+      // en el subtotal y así el IVA se calcula sobre el total, mercadería + flete
+      // (criterio de Eric). Su IVA ya viene dentro de data.iva (ivaMerc + ivaFlete).
+      const envioCostoPdf = Number(data.envioCosto) || 0;
+      if (envioCostoPdf > 0) {
+        if (y > doc.page.height - 180) { doc.addPage(); y = 48; }
+        const nomEnvio = 'Envío' + (data.envioMetodo ? ' — ' + data.envioMetodo : '')
+          + (data.envioDestino ? ' (' + data.envioDestino + ')' : '');
+        doc.fontSize(9).font('Helvetica').fillColor(OSCURO).text(nomEnvio, cols.prod, y, { width: 200 });
+        doc.fillColor(GRIS).text('1', cols.cant, y, { width: 50, align: 'right' });
+        doc.text('-', cols.base, y, { width: 60, align: 'right' });
+        doc.text('-', cols.dto, y, { width: 40, align: 'right' });
+        doc.fillColor(OSCURO).text(money(sym, envioCostoPdf), cols.unit, y, { width: 60, align: 'right' });
+        doc.font('Helvetica-Bold').text(money(sym, envioCostoPdf), cols.sub, y, { width: 51, align: 'right' });
+        const h = doc.heightOfString(nomEnvio, { width: 200 });
+        y += Math.max(h, 12) + 6;
+      }
+
       doc.moveTo(left, y).lineTo(right, y).strokeColor(LINEA).lineWidth(1).stroke();
       y += 14;
 
@@ -117,13 +141,25 @@ export function generarOrdenPDF(data) {
         doc.fillColor(bold ? OSCURO : color).text(prefix + money(sym, val), valX, y, { width: valW, align: 'right' });
         y += bold ? 22 : 17;
       };
-      totRow('Subtotal', data.subtotal);
+      // Subtotal = mercadería + flete (el flete ya figura como línea arriba). IVA
+      // exacto (incluye el del flete). El total se redondea a peso entero y el
+      // ajuste se muestra en "Redondeo", así Subtotal + IVA + Redondeo = TOTAL.
+      const subtotalConEnvio = (Number(data.subtotal) || 0) + envioCostoPdf;
+      const ivaExacto = Number(data.iva) || 0;
+      const totalExacto = subtotalConEnvio + ivaExacto;
+      const totalRedondeado = Math.round(totalExacto);
+      const redondeo = Math.round((totalRedondeado - totalExacto) * 100) / 100;
+      totRow('Subtotal', subtotalConEnvio);
       if (Number(data.descuentoTotal) > 0) totRow('Descuento', data.descuentoTotal, { color: VERDE, prefix: '-' });
-      totRow('IVA', data.iva);
-      if (Number(data.envioCosto) > 0) totRow('Envío' + (data.envioMetodo ? ' (' + data.envioMetodo + ')' : ''), data.envioCosto);
+      totRow('IVA', ivaExacto);
+      if (redondeo !== 0) totRow('Redondeo', Math.abs(redondeo), { prefix: redondeo > 0 ? '+' : '-' });
       doc.moveTo(labelX, y + 2).lineTo(right, y + 2).strokeColor(VERDE).lineWidth(1.5).stroke();
       y += 10;
-      totRow('TOTAL', data.total, { bold: true });
+      // TOTAL sin decimales (redondeado). Se arma a mano para usar moneyInt.
+      doc.fontSize(12).font('Helvetica-Bold').fillColor(OSCURO);
+      doc.text('TOTAL', labelX, y, { width: labelW, align: 'right' });
+      doc.text(moneyInt(sym, totalRedondeado), valX, y, { width: valW, align: 'right' });
+      y += 22;
 
       if (data.notas) {
         y += 14;

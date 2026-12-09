@@ -845,7 +845,7 @@ function VentasTab(){
               )}
               <tr style={{borderTop:'2px solid #e5e7eb',background:'#f0fdf4'}}>
                 <td colSpan='3' style={{padding:'12px 14px',textAlign:'right',fontWeight:700}}>TOTAL</td>
-                <td style={{padding:'12px 14px',fontWeight:800,color:G,fontSize:18}}>${Number(v.total).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+                <td style={{padding:'12px 14px',fontWeight:800,color:G,fontSize:18}}>${Number(v.total).toLocaleString((getOrgConfigStatic(brandCfg).locale),{maximumFractionDigits:0})}</td>
               </tr>
             </tbody>
           </table>
@@ -967,7 +967,7 @@ function VentasTab(){
                   <td style={{padding:'11px 14px',fontWeight:600}}>{v.clienteNombre}</td>
                   <td style={{padding:'11px 14px',color:'#6b7280'}}>{v.fecha}</td>
                   <td style={{padding:'11px 14px',color:'#6b7280'}}>{v.items?.length||0} prod.</td>
-                  <td style={{padding:'11px 14px',fontWeight:700,color:G}}>${Number(v.total||0).toLocaleString((getOrgConfigStatic(brandCfg).locale),{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+                  <td style={{padding:'11px 14px',fontWeight:700,color:G}}>${Number(v.total||0).toLocaleString((getOrgConfigStatic(brandCfg).locale),{maximumFractionDigits:0})}</td>
                   <td style={{padding:'11px 14px'}}><span style={{background:ESTADOS[v.estado]||'#6b7280',color:'#fff',fontSize:11,fontWeight:700,padding:'3px 10px',borderRadius:20,textTransform:'capitalize'}}>{v.estado}</span></td>
                   <td style={{padding:'11px 10px'}}><button onClick={e=>{e.stopPropagation();setVentaSel(v);setVista('detalle');}} style={{background:G,color:'#fff',border:'none',padding:'5px 12px',borderRadius:6,cursor:'pointer',fontSize:11,fontWeight:700}}>Ver</button></td>
                 </tr>

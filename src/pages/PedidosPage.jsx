@@ -2357,28 +2357,43 @@ function HistorialPedidos({ session, onReordenar, onSessionExpired, seguimiento,
 // IVA) usado por las 3 pantallas del carrito: lista, confirmación y éxito. Antes
 // estaba triplicado; cualquier cambio a la lógica de totales iba a 3 lugares.
 // `boxed` = fondo gris con padding (confirmación/éxito); sin boxed = plano (lista).
-function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, totalSize = 22 }) {
+// Resumen de totales. Con `redondear` (default) el TOTAL se muestra a peso entero
+// (criterio de Eric) y el ajuste va en una línea "Redondeo", así Subtotal + IVA +
+// Envío + Redondeo = Total SIEMPRE. Si se pasa envío (envioCosto/envioIva), lo
+// incluye como dos filas y el total es el total a pagar — por eso el paso
+// "Confirmar" muestra el mismo número que "Datos" (antes omitía el flete).
+function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, totalSize = 22,
+  envioCosto = 0, envioIva = 0, envioNombre = '', redondear = true }) {
   const rates = [...new Set(lineasConCalc.map(l => l.ivaRate))].sort((a, b) => a - b);
+  const envC = Math.max(0, Number(envioCosto) || 0);
+  const envI = Math.max(0, Number(envioIva) || 0);
+  const ivaTotal = lineasConCalc.reduce((s, l) => s + l.ivaLinea, 0);
+  const totalExacto = (Number(subtotalNeto) || 0) + ivaTotal + envC + envI;
+  const totalRedondeado = Math.round(totalExacto);
+  const redondeo = Math.round((totalRedondeado - totalExacto) * 100) / 100;
+  const totalFinal = redondear ? totalRedondeado : (Number(total) || 0);
+  const labelTotal = (redondear && (envC > 0)) ? 'Total a pagar' : 'Total con IVA';
+  const fila = (label, val, strong = false) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+      <span style={{ fontSize: 12, color: strong ? '#1a1a18' : '#6a6a68' }}>{label}</span>
+      <span style={{ fontSize: 12, color: strong ? '#1a1a18' : '#6a6a68' }}>{val}</span>
+    </div>
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6,
       ...(boxed ? { background: '#f7f7f4', borderRadius: 10, padding: '12px 16px' } : {}) }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 12, color: '#6a6a68' }}>Subtotal neto</span>
-        <span style={{ fontSize: 12, color: '#6a6a68' }}>{fmt.currency(subtotalNeto)}</span>
-      </div>
+      {fila('Subtotal neto', fmt.currency(subtotalNeto))}
       {rates.map(rate => {
         const ivaDeRate = lineasConCalc.filter(l => l.ivaRate === rate).reduce((s, l) => s + l.ivaLinea, 0);
-        return (
-          <div key={rate} style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 12, color: '#6a6a68' }}>IVA {rate}%</span>
-            <span style={{ fontSize: 12, color: '#6a6a68' }}>{fmt.currency(ivaDeRate)}</span>
-          </div>
-        );
+        return <div key={rate}>{fila(`IVA ${rate}%`, fmt.currency(ivaDeRate))}</div>;
       })}
+      {envC > 0 && fila('Envío' + (envioNombre ? ` (${envioNombre})` : ''), fmt.currency(envC))}
+      {envC > 0 && fila('IVA envío (22%)', fmt.currency(envI))}
+      {redondear && redondeo !== 0 && fila('Redondeo', (redondeo > 0 ? '+' : '−') + fmt.currency(Math.abs(redondeo)))}
       <div style={{ borderTop: '1px solid #e8e8e0', paddingTop: 8, marginTop: 2,
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span style={{ fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>Total con IVA</span>
-        <span style={{ fontSize: totalSize, fontWeight: 700, color: G }}>{fmt.currency(total)}</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: '#1a1a18' }}>{labelTotal}</span>
+        <span style={{ fontSize: totalSize, fontWeight: 700, color: G }}>{fmt.currency(totalFinal)}</span>
       </div>
     </div>
   );
@@ -2758,6 +2773,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   const envioCosto     = ((esAgenciaEnvio && !pagaEnDestino) ? (Number(metodoSelEnvio.costo) || 0) : 0) + fleteReparto;
   const envioIva       = Math.round(envioCosto * 22) / 100;
   const totalConEnvio  = Math.round((total + envioCosto + envioIva) * 100) / 100;
+  // Total final a peso entero (lo que paga el cliente). El exacto (totalConEnvio)
+  // se sigue mandando al server y se guarda; redondeamos sólo lo que se MUESTRA,
+  // igual en el portal y en el PDF. El ajuste se expone como "Redondeo".
+  const totalRedondeado = Math.round(totalConEnvio);
+  const redondeoAjuste  = Math.round((totalRedondeado - totalConEnvio) * 100) / 100;
   // Falta elegir método (si la org configuró alguno) o completar el destino de agencia.
   const envioIncompleto = metodosEnvio.length > 0 && (!metodoSelEnvio || (esAgenciaEnvio && !envioDestino.trim()) || repartoBloqueado);
   // Recordar la última elección del cliente (patrón Amazon/Meli): la próxima compra
@@ -2980,7 +3000,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
         // Congelamos lo que muestra la confirmación ANTES de vaciar el carrito, y lo
         // vaciamos ya (no al descartar la pantalla) para que no quede un carrito
         // fantasma si el cliente cierra la app en la confirmación.
-        setDoneSnap({ lineasConCalc, subtotalNeto, total });
+        setDoneSnap({ lineasConCalc, subtotalNeto, total, envioCosto, envioIva, envioNombre: metodoSelEnvio?.nombre || '' });
         if (onCartClear) onCartClear();
         setShowPreview(false);
         setDone(true);
@@ -3305,9 +3325,11 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
             ))}
           </div>
 
-          {/* Totales */}
+          {/* Totales — incluye el envío ya elegido, así este paso muestra el MISMO
+              total a pagar que el paso "Datos" (antes acá se omitía el flete). */}
           <div style={{ padding: '0 24px 16px' }}>
-            <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} boxed totalSize={20} />
+            <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} boxed totalSize={20}
+              envioCosto={envioCosto} envioIva={envioIva} envioNombre={metodoSelEnvio?.nombre || ''} />
           </div>
           </>)}
 
@@ -3481,15 +3503,21 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                 <div style={{ marginTop: 12, borderTop: '1px solid #ececec', paddingTop: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                     <span style={{ fontSize: 13, color: '#1a1a18', fontFamily: SANS }}>Envío ({metodoSelEnvio.nombre})</span>
-                    <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>{fmt.price(envioCosto)}</span>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>{fmt.currency(envioCosto)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
                     <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>IVA envío (22%)</span>
                     <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{fmt.currency(envioIva)}</span>
                   </div>
+                  {redondeoAjuste !== 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
+                      <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>Redondeo</span>
+                      <span style={{ fontSize: 12, color: GRAY, fontFamily: SANS }}>{(redondeoAjuste > 0 ? '+' : '−') + fmt.currency(Math.abs(redondeoAjuste))}</span>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6 }}>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a18', fontFamily: SANS }}>Total a pagar</span>
-                    <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.currency(totalConEnvio)}</span>
+                    <span style={{ fontSize: 18, fontWeight: 800, color: G, fontFamily: SANS }}>{fmt.currency(totalRedondeado)}</span>
                   </div>
                 </div>
               )}
@@ -3685,7 +3713,8 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
 
         {/* Totales */}
         <div style={{ padding: '0 24px 16px' }}>
-          <TotalesResumen lineasConCalc={doneSnap?.lineasConCalc || lineasConCalc} subtotalNeto={doneSnap ? doneSnap.subtotalNeto : subtotalNeto} total={doneSnap ? doneSnap.total : total} boxed totalSize={20} />
+          <TotalesResumen lineasConCalc={doneSnap?.lineasConCalc || lineasConCalc} subtotalNeto={doneSnap ? doneSnap.subtotalNeto : subtotalNeto} total={doneSnap ? doneSnap.total : total} boxed totalSize={20}
+            envioCosto={doneSnap ? doneSnap.envioCosto : envioCosto} envioIva={doneSnap ? doneSnap.envioIva : envioIva} envioNombre={doneSnap ? doneSnap.envioNombre : (metodoSelEnvio?.nombre || '')} />
         </div>
 
         {/* Nota */}
@@ -4066,7 +4095,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
             </div>
           )}
           <div style={{ marginBottom: 14 }}>
-            <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} totalSize={22} />
+            <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} totalSize={22} redondear={false} />
           </div>
           {err && (
             <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8,
