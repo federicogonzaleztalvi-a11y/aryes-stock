@@ -3119,9 +3119,16 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
   // cantidad/precio/descuento, totales y notas. Desde acá se confirma o se vuelve.
   if (showPreview && !done) {
     const direccionSel = addresses.find(a => a.id === selectedAddress);
-    // Con pocas líneas se muestra el detalle abierto; con muchas arranca colapsado
-    // para que total + nota + confirmar queden a la vista sin scroll (Shopify).
-    const detalleVisible = detalleAbierto === null ? lineasConCalc.length <= 4 : detalleAbierto;
+    // El detalle arranca SIEMPRE colapsado en Confirmar (como el resumen del
+    // pedido de Shopify en mobile): el cliente ya revisó y editó la lista en el
+    // carrito, así que acá mandan total + envío + confirmar, y los productos
+    // quedan a un toque ("Ver detalle"). Evita repetir la lista del paso 1.
+    const detalleVisible = detalleAbierto === null ? false : detalleAbierto;
+    // Resumen de nombres para el header colapsado: "Ácido Cítrico, Cacao +2 más".
+    const nombresLineas = lineasConCalc.map(l => l.item.nombre);
+    const resumenNombres = nombresLineas.length <= 2
+      ? nombresLineas.join(', ')
+      : `${nombresLineas.slice(0, 2).join(', ')} +${nombresLineas.length - 2} más`;
     // ── Checkout por pasos ───────────────────────────────────────────────────
     // Paso 1 "Datos": form de facturación/entrega + elección de envío (sólo lo
     // que realmente hay que completar). Paso 2 "Confirmar": detalle + totales.
@@ -3291,6 +3298,12 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               </span>
               <span>{detalleVisible ? 'SUBTOTAL' : 'Ver detalle'}</span>
             </button>
+            {!detalleVisible && (
+              <div style={{ fontSize: 12, color: '#6a6a68', fontFamily: SANS, marginTop: -2,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {resumenNombres}
+              </div>
+            )}
             {detalleVisible && lineasConCalc.map(({ key, item, qty, variantId, descEfectivoPct, precioConDto, netoLinea, ivaRate, tramos }) => (
               <div key={key} style={{ display: 'flex', justifyContent: 'space-between',
                 padding: '8px 0', borderBottom: '1px solid #f5f5f0', alignItems: 'flex-start', flexWrap: 'wrap' }}>
