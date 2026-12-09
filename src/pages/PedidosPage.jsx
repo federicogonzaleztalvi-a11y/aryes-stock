@@ -2371,7 +2371,7 @@ function HistorialPedidos({ session, onReordenar, onSessionExpired, seguimiento,
 // flete (22%) se suma al tramo 22% general, no en una línea aparte. El TOTAL se
 // redondea a peso entero (mostrado X,00); la diferencia de centavos queda silenciosa.
 function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, totalSize = 22,
-  envioCosto = 0, envioIva = 0, envioNombre = '', redondear = true }) {
+  envioCosto = 0, envioIva = 0, redondear = true }) {
   const envC = Math.max(0, Number(envioCosto) || 0);
   const envI = Math.max(0, Number(envioIva) || 0);
   const ivaTotal = lineasConCalc.reduce((s, l) => s + l.ivaLinea, 0);
@@ -2390,11 +2390,13 @@ function TotalesResumen({ lineasConCalc, subtotalNeto, total, boxed = false, tot
       <span style={{ fontSize: 12, color: strong ? '#1a1a18' : '#6a6a68' }}>{val}</span>
     </div>
   );
+  // El flete NO va como línea del bloque de totales: va como un ítem más del
+  // detalle (igual que la factura/PDF). Acá solo entra sumado al Subtotal neto.
+  const subtotalConEnvio = (Number(subtotalNeto) || 0) + envC;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6,
       ...(boxed ? { background: '#f7f7f4', borderRadius: 10, padding: '12px 16px' } : {}) }}>
-      {fila('Subtotal neto', fmt.currency(subtotalNeto))}
-      {envC > 0 && fila('Envío' + (envioNombre ? ` (${envioNombre})` : ''), fmt.currency(envC))}
+      {fila('Subtotal neto', fmt.currency(subtotalConEnvio))}
       {ratesAll.map(rate => <div key={rate}>{fila(`IVA ${rate}%`, fmt.currency(ivaPorRate[rate]))}</div>)}
       <div style={{ borderTop: '1px solid #e8e8e0', paddingTop: 8, marginTop: 2,
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -3346,13 +3348,25 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#1a1a18' }}>{fmt.currency(netoLinea)}</div>
               </div>
             ))}
+            {/* Envío como ítem más del detalle (igual que el PDF), visible al abrir. */}
+            {detalleVisible && envioCosto > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between',
+                padding: '8px 0', borderBottom: '1px solid #f5f5f0', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1, paddingRight: 12 }}>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: '#1a1a18' }}>
+                    Envío{metodoSelEnvio?.nombre ? ` — ${metodoSelEnvio.nombre}` : ''}
+                  </div>
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#1a1a18' }}>{fmt.currency(envioCosto)}</div>
+              </div>
+            )}
           </div>
 
           {/* Totales — incluye el envío ya elegido, así este paso muestra el MISMO
               total a pagar que el paso "Datos" (antes acá se omitía el flete). */}
           <div style={{ padding: '0 24px 16px' }}>
             <TotalesResumen lineasConCalc={lineasConCalc} subtotalNeto={subtotalNeto} total={total} boxed totalSize={20}
-              envioCosto={envioCosto} envioIva={envioIva} envioNombre={metodoSelEnvio?.nombre || ''} />
+              envioCosto={envioCosto} envioIva={envioIva} />
           </div>
           </>)}
 
@@ -3723,12 +3737,27 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
               </div>
             </div>
           ))}
+          {/* Envío como un ítem más del detalle (igual que el PDF): va neto, el
+              IVA se calcula al final. NO en el bloque de totales. */}
+          {(doneSnap ? doneSnap.envioCosto : envioCosto) > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between',
+              padding: '8px 0', borderBottom: '1px solid #f5f5f0', alignItems: 'flex-start' }}>
+              <div style={{ flex: 1, paddingRight: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: '#1a1a18' }}>
+                  Envío{(doneSnap ? doneSnap.envioNombre : (metodoSelEnvio?.nombre || '')) ? ` — ${doneSnap ? doneSnap.envioNombre : metodoSelEnvio?.nombre}` : ''}
+                </div>
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#1a1a18' }}>
+                {fmt.currency(doneSnap ? doneSnap.envioCosto : envioCosto)}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Totales */}
         <div style={{ padding: '0 24px 16px' }}>
           <TotalesResumen lineasConCalc={doneSnap?.lineasConCalc || lineasConCalc} subtotalNeto={doneSnap ? doneSnap.subtotalNeto : subtotalNeto} total={doneSnap ? doneSnap.total : total} boxed totalSize={20}
-            envioCosto={doneSnap ? doneSnap.envioCosto : envioCosto} envioIva={doneSnap ? doneSnap.envioIva : envioIva} envioNombre={doneSnap ? doneSnap.envioNombre : (metodoSelEnvio?.nombre || '')} />
+            envioCosto={doneSnap ? doneSnap.envioCosto : envioCosto} envioIva={doneSnap ? doneSnap.envioIva : envioIva} />
         </div>
 
         {/* Nota */}
