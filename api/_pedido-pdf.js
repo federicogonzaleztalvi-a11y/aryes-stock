@@ -109,8 +109,7 @@ export function generarOrdenPDF(data) {
       const envioCostoPdf = Number(data.envioCosto) || 0;
       if (envioCostoPdf > 0) {
         if (y > doc.page.height - 180) { doc.addPage(); y = 48; }
-        const nomEnvio = 'Envío' + (data.envioMetodo ? ' — ' + data.envioMetodo : '')
-          + (data.envioDestino ? ' (' + data.envioDestino + ')' : '');
+        const nomEnvio = 'Envío' + (data.envioMetodo ? ' — ' + data.envioMetodo : '');
         doc.fontSize(9).font('Helvetica').fillColor(OSCURO).text(nomEnvio, cols.prod, y, { width: 200 });
         doc.fillColor(GRIS).text('1', cols.cant, y, { width: 50, align: 'right' });
         doc.text('-', cols.base, y, { width: 60, align: 'right' });
