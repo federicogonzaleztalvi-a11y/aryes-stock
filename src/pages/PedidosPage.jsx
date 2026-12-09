@@ -207,12 +207,16 @@ function saveListas(clienteId, listas) {
 // localStorage es la caché instantánea por-dispositivo; el servidor (por sesión)
 // es la fuente de verdad compartida entre la compu y el cel del mismo cliente.
 // La auth la maneja /api/cart validando el token (deriva org+cliente del server).
+// Devuelve { items, exists } o null si falló la red (en ese caso NO tocar nada).
+// exists = la fila del carrito existe en el server. Un carrito vacío CON fila es
+// autoritativo (se confirmó el pedido); sin fila, el cliente conserva su local.
 async function fetchServerCart(token) {
   try {
     const r = await fetch(`${API}/api/cart`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) return null;
     const d = await r.json();
-    return d && d.items && typeof d.items === 'object' && !Array.isArray(d.items) ? d.items : null;
+    const items = d && d.items && typeof d.items === 'object' && !Array.isArray(d.items) ? d.items : {};
+    return { items, exists: !!(d && d.exists) };
   } catch { return null; }
 }
 // keepalive: para el vaciado tras confirmar un pedido. Si el cliente cierra la
@@ -5150,9 +5154,17 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
     (async () => {
       const remote = await fetchServerCart(token);
       if (cancelled) return;
-      if (remote && Object.keys(remote).length > 0) {
-        setCarrito(remote);                           // adoptar carrito de otro dispositivo
+      if (remote == null) return;                     // falló la red → no tocar nada
+      if (Object.keys(remote.items).length > 0) {
+        setCarrito(remote.items);                     // adoptar carrito de otro dispositivo
+      } else if (remote.exists) {
+        // El server tiene fila y está VACÍA → el pedido se confirmó (o se limpió)
+        // en otro lado: es autoritativo. Limpiamos el local para no resucitar el
+        // carrito "fantasma" (antes acá se re-subía el local y volvían los ítems).
+        const local = loadCart(cli);
+        if (Object.keys(local).length > 0) setCarrito({});
       } else {
+        // No hay fila en el server (nunca se sincronizó) → subir el local si lo hay.
         const local = loadCart(cli);
         if (Object.keys(local).length > 0) saveServerCart(token, local);
       }

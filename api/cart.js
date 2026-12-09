@@ -107,8 +107,12 @@ async function handler(req, res) {
       return res.status(502).json({ error: 'Error al cargar el carrito' });
     }
     const rows = await r.json();
-    const items = Array.isArray(rows) && rows[0]?.items ? rows[0].items : {};
-    return res.status(200).json({ items });
+    const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+    // exists distingue "fila vacía" (el pedido se confirmó → carrito limpiado, es
+    // autoritativo) de "no hay fila" (nunca se sincronizó → el cliente debería
+    // conservar su carrito local). Sin esto, un carrito vacío en el server se
+    // re-llenaba desde el localStorage del cliente (fantasma tras confirmar).
+    return res.status(200).json({ items: row?.items || {}, exists: !!row });
   }
 
   // ── POST: upsert del carrito ──
