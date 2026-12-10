@@ -19,7 +19,15 @@ describe('buildLineas', () => {
   it('mapea item con precio base de la lista y descuento aplicado', () => {
     const items = [{ id: 'uuid-1', nombre: 'Choco', unidad: 'kg', cantidad: 2, precioUnit: 90, subtotal: 180 }];
     const [l] = buildLineas(items, BASE);
-    expect(l).toEqual({ codigo: 'COD-1', nombre: 'Choco', unidad: 'kg', qty: 2, precioBase: 100, precioUnit: 90, subtotal: 180 });
+    expect(l).toEqual({ codigo: 'COD-1', pesoKg: 0, medida: '', nombre: 'Choco', unidad: 'kg', qty: 2, precioBase: 100, precioUnit: 90, subtotal: 180 });
+  });
+
+  it('arrastra pesoKg + medida desde el baseMap (para el total kg/lt del layout detallado)', () => {
+    const base = { 'uuid-1': { precio: 100, codigo: 'COD-1', pesoKg: 8, medida: 'kg' } };
+    const items = [{ id: 'uuid-1', nombre: 'Choco', unidad: 'u', cantidad: 6, precioUnit: 100, subtotal: 600 }];
+    const [l] = buildLineas(items, base);
+    expect(l.pesoKg).toBe(8);
+    expect(l.medida).toBe('kg');
   });
 
   it('precioBase cae al precioUnit si el producto no está en baseMap', () => {
@@ -66,8 +74,8 @@ describe('buildLineas', () => {
     }];
     const lineas = buildLineas(items, BASE);
     expect(lineas).toHaveLength(2);
-    expect(lineas[0]).toEqual({ codigo: 'COD-1', nombre: 'Choco (caja cerrada)', unidad: 'kg', qty: 10, precioBase: 100, precioUnit: 70, subtotal: 700 });
-    expect(lineas[1]).toEqual({ codigo: 'COD-1', nombre: 'Choco', unidad: 'kg', qty: 5, precioBase: 100, precioUnit: 100, subtotal: 500 });
+    expect(lineas[0]).toEqual({ codigo: 'COD-1', pesoKg: 0, medida: '', nombre: 'Choco (caja cerrada)', unidad: 'kg', qty: 10, precioBase: 100, precioUnit: 70, subtotal: 700 });
+    expect(lineas[1]).toEqual({ codigo: 'COD-1', pesoKg: 0, medida: '', nombre: 'Choco', unidad: 'kg', qty: 5, precioBase: 100, precioUnit: 100, subtotal: 500 });
     // El desglose no cambia el subtotal total ni el descuento respecto del blended.
     expect(sumLineas(lineas)).toEqual({ subtotal: 1200, descuentoTotal: 300 });
   });
