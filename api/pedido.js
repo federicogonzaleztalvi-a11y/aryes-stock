@@ -52,6 +52,21 @@ async function orgCurrencySymbol(orgId, hdr) {
   return '$';
 }
 
+// ¿La org usa el layout detallado de orden (columna Código, total kg/lt, sin P.Unit)?
+// Mismo flag que el mail al distribuidor (brandcfg.mailPedidoDetallado) → así el
+// comprobante que descarga el cliente queda consistente con la orden del distribuidor.
+// Opt-in por-org (hoy solo Eric); default false = layout histórico. Best-effort.
+async function orgMailDetallado(orgId, hdr) {
+  try {
+    const r = await fetch(
+      SB_URL + '/rest/v1/app_config?key=eq.brandcfg&org_id=eq.' + encodeURIComponent(orgId) + '&select=value&limit=1',
+      hdr
+    );
+    if (r.ok) return (await r.json())?.[0]?.value?.mailPedidoDetallado === true;
+  } catch { /* default: layout simple */ }
+  return false;
+}
+
 const CORS = {
   'Access-Control-Allow-Origin':  process.env.APP_URL || 'https://pazque.com',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -89,7 +104,7 @@ async function buildComprobantePdf(session, orderId) {
   const baseMap = {};
   const ivaMap = {};
   (data.productos || []).forEach(p => {
-    baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' };
+    baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '', pesoKg: Number(p.peso_kg) || 0, medida: p.unit || '' };
     if (p.iva_rate != null) ivaMap[p.uuid] = Number(p.iva_rate);
   });
   // Si la RPC no trajo iva_rate, lo buscamos por REST (para desglosar 10%/22%).
@@ -113,11 +128,13 @@ async function buildComprobantePdf(session, orderId) {
   const porTasa = ivaPorTasa(orderItems, ivaMap, envioCosto);
   const ref = 'OC-' + String(orderId).slice(0, 8).toUpperCase();
   const currencySymbol = await orgCurrencySymbol(session.org_id, hdr);
+  const detallado = await orgMailDetallado(session.org_id, hdr);
   const pdfBuf = await generarOrdenPDF({
     titulo: 'Comprobante de pedido',
     footerPre: 'Comprobante generado con ',
     footerLink: 'Pazque',
     footerUrl: 'https://pazque.com/?utm_source=comprobante&utm_medium=pdf&utm_campaign=' + encodeURIComponent(session.org_id || 'portal'),
+    variante: detallado ? 'detallada' : 'simple',
     nroOrden: ref,
     fecha: pedido.creado_en || new Date().toISOString(),
     empresa, currencySymbol,
@@ -145,9 +162,9 @@ async function buildPreviewPdf(session, items, notas, total, envioCosto = 0, env
   let baseMap = {};
   const ivaMap = {};
   if (ids.length) {
-    const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo,iva_rate', hdr);
+    const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo,iva_rate,peso_kg,unit', hdr);
     if (prRes.ok) (await prRes.json()).forEach(p => {
-      baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' };
+      baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '', pesoKg: Number(p.peso_kg) || 0, medida: p.unit || '' };
       ivaMap[p.uuid] = p.iva_rate != null ? Number(p.iva_rate) : 0;
     });
   }
@@ -158,11 +175,13 @@ async function buildPreviewPdf(session, items, notas, total, envioCosto = 0, env
   const iva = Math.round((tot - envioC - subtotal) * 100) / 100;
   const porTasa = ivaPorTasa(items, ivaMap, envioC);
   const currencySymbol = await orgCurrencySymbol(session.org_id, hdr);
+  const detallado = await orgMailDetallado(session.org_id, hdr);
   const pdfBuf = await generarOrdenPDF({
     titulo: 'Orden de compra (vista previa)',
     footerPre: 'Vista previa generada con ',
     footerLink: 'Pazque',
     footerUrl: 'https://pazque.com/?utm_source=comprobante&utm_medium=pdf&utm_campaign=' + encodeURIComponent(session.org_id || 'portal'),
+    variante: detallado ? 'detallada' : 'simple',
     nroOrden: 'VISTA PREVIA',
     fecha: new Date().toISOString(),
     empresa, currencySymbol,
