@@ -21,6 +21,11 @@ export function buildLineas(items, baseMap = {}) {
   (items || []).forEach((i) => {
     const id = pid(i);
     const codigo = baseMap[id]?.codigo || '';
+    // Peso/volumen por unidad (products.peso_kg) y su unidad de medida
+    // (products.unit: kg/lt/un…). Sirven para mostrar el total en kg/lt del
+    // producto en el pedido (qty × pesoKg) en el layout detallado. Opcionales.
+    const pesoKg = Number(baseMap[id]?.pesoKg) || 0;
+    const medida = baseMap[id]?.medida || '';
     const nombre = i.nombre || i.productName || '';
     const unidad = i.unidad || i.unit || '';
     const unitBlended = Number(i.precioUnit) || 0;
@@ -32,7 +37,7 @@ export function buildLineas(items, baseMap = {}) {
         const q = Number(t.unidades) || 0;
         const unit = Number(t.precioUnit) || 0;
         out.push({
-          codigo,
+          codigo, pesoKg, medida,
           nombre: nombre + (t.distribuidor ? ' (caja cerrada)' : ''),
           unidad, qty: q, precioBase, precioUnit: unit,
           subtotal: Math.round(unit * q * 100) / 100,
@@ -43,7 +48,7 @@ export function buildLineas(items, baseMap = {}) {
 
     const qty = Number(i.cantidad || i.qty) || 0;
     out.push({
-      codigo, nombre, unidad, qty, precioBase,
+      codigo, pesoKg, medida, nombre, unidad, qty, precioBase,
       precioUnit: unitBlended,
       subtotal: Number(i.subtotal) || (unitBlended * qty),
     });

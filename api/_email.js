@@ -130,31 +130,44 @@ export const templates = {
           </table>
         </div>`;
 
-    // Tabla DETALLADA (modo Eric): calca el PDF — código, precio base, dto, unit, subtotal.
+    // Tabla DETALLADA (modo Eric): Código propio · Producto · Cant (con total kg/lt
+    // APILADO debajo) · P. base · Dto · Subtotal. SIN P. unit (se deduce del subtotal).
+    // Celdas alineadas arriba: si un nombre envuelve a 2 renglones, la fila no se descuadra.
     const th = (txt, align = 'left') => `<th style="padding:8px 4px;text-align:${align};font-size:11px;color:#6a6a68;font-weight:700;text-transform:uppercase;letter-spacing:.3px">${txt}</th>`;
-    const td = (txt, align = 'left', opts = '') => `<td style="padding:8px 4px;text-align:${align};${opts}">${txt}</td>`;
+    const td = (txt, align = 'left', opts = '') => `<td style="padding:9px 4px;text-align:${align};vertical-align:top;${opts}">${txt}</td>`;
+    const MEDIDA_OK = (u) => /^(kg|kgs|g|gr|grs|lt|lts|l|litro|litros|ml|cc)$/i.test(String(u || '').trim());
+    const cantCell = (l) => {
+      const q = `${esc(l.qty || 0)} ${esc(l.unidad || 'u')}`;
+      const pesoKg = Number(l.pesoKg) || 0;
+      const medida = String(l.medida || '').trim();
+      if (MEDIDA_OK(medida) && pesoKg > 0) {
+        const tot = pesoKg * (Number(l.qty) || 0);
+        const totStr = Number.isInteger(tot) ? tot : tot.toLocaleString('es-UY', { maximumFractionDigits: 2 });
+        return `${q}<div style="color:#9a9a98;font-size:11px;margin-top:2px">${totStr} ${esc(medida.toLowerCase())}</div>`;
+      }
+      return q;
+    };
     const tablaDetallada = `
         <table style="width:100%;border-collapse:collapse;font-size:12px;color:#1a1a18">
           <thead><tr style="border-bottom:2px solid #efefeb">
-            ${th('Producto')}${th('Cant', 'right')}${th('P. base', 'right')}${th('Dto', 'right')}${th('P. unit', 'right')}${th('Subtotal', 'right')}
+            ${th('Código')}${th('Producto')}${th('Cant', 'right')}${th('P. base', 'right')}${th('Dto', 'right')}${th('Subtotal', 'right')}
           </tr></thead>
           <tbody>
             ${(lineas || []).map(l => {
               const base = Number(l.precioBase) || 0;
               const unit = Number(l.precioUnit) || 0;
               const dto = base > 0 && unit < base ? Math.round((base - unit) / base * 100) : 0;
-              const prod = (l.codigo ? `<span style="color:#6a6a68;font-weight:600">${esc(l.codigo)}</span>  ` : '') + esc(l.nombre || '');
               return `<tr style="border-bottom:1px solid #f4f4f0">
-                ${td(prod)}
-                ${td(esc(l.qty || 0) + ' ' + esc(l.unidad || ''), 'right', 'color:#6a6a68;white-space:nowrap')}
+                ${td(l.codigo ? `<span style="color:#6a6a68;font-weight:600">${esc(l.codigo)}</span>` : '<span style="color:#c9c9c5">—</span>', 'left', 'white-space:nowrap')}
+                ${td(esc(l.nombre || ''))}
+                ${td(cantCell(l), 'right', 'color:#6a6a68;white-space:nowrap')}
                 ${td(base ? money2(base) : '-', 'right', 'white-space:nowrap')}
                 ${td(dto > 0 ? '<span style="color:#059669;font-weight:700">-' + dto + '%</span>' : '-', 'right')}
-                ${td(money2(unit), 'right', 'white-space:nowrap')}
                 ${td('<strong>' + money2(l.subtotal) + '</strong>', 'right', 'white-space:nowrap')}
               </tr>`;
             }).join('')}
             ${envio > 0 ? `<tr style="border-bottom:1px solid #f4f4f0">
-              ${td(envioLabel)}${td('1', 'right', 'color:#6a6a68')}${td('-', 'right')}${td('-', 'right')}${td(money2(envio), 'right', 'white-space:nowrap')}${td('<strong>' + money2(envio) + '</strong>', 'right', 'white-space:nowrap')}
+              ${td('<span style="color:#c9c9c5">—</span>')}${td(envioLabel)}${td('1', 'right', 'color:#6a6a68')}${td('-', 'right')}${td('-', 'right')}${td('<strong>' + money2(envio) + '</strong>', 'right', 'white-space:nowrap')}
             </tr>` : ''}
           </tbody>
         </table>`;

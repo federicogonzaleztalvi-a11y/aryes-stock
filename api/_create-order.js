@@ -552,9 +552,9 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
   const ivaMap = {};
   if (ids.length) {
     try {
-      const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo,iva_rate', hdr);
+      const prRes = await fetch(SB_URL + '/rest/v1/products?uuid=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=uuid,precio_venta,codigo,iva_rate,peso_kg,unit', hdr);
       if (prRes.ok) (await prRes.json()).forEach(p => {
-        baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '' };
+        baseMap[p.uuid] = { precio: Number(p.precio_venta) || 0, codigo: p.codigo || '', pesoKg: Number(p.peso_kg) || 0, medida: p.unit || '' };
         ivaMap[p.uuid] = p.iva_rate != null ? Number(p.iva_rate) : 0;
       });
     } catch { /* sin desglose por tasa */ }
@@ -590,6 +590,7 @@ export async function sendOrderEmail({ org, clienteId, clienteNombre, items, tot
       nroOrden,
       fecha: fechaISO,
       empresa, currencySymbol,
+      variante: mailPedidoDetallado ? 'detallada' : 'simple',
       cliente: clienteFiscal,
       lineas, subtotal, descuentoTotal, iva, ivaPorTasa: porTasa, total: Number(total) || 0,
       envioCosto: envioCostoE, envioMetodo: envioMetodo || '',
