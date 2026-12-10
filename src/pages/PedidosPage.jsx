@@ -1183,6 +1183,16 @@ function ProductCard({ item, qty, onAdd, onRemove, brandCfg, carrito, onOpen, on
             Desde {tier.min} un.: {fmt.price(precioTier(item, tier))} c/u <span style={{ fontWeight: 600, opacity: .8 }}>(−{tier.dto}%)</span>
           </div>
         )}
+        {/* Dato físico de la caja SIEMPRE visible en la card (sin entrar al producto):
+            los clientes no recuerdan cuántas unidades trae la caja. Se omite solo cuando
+            ya se muestra el badge de descuento por caja (que ya trae "Caja de X"). */}
+        {Number(item.unidades_por_caja) > 1 && !(item.precio > 0 && !mixed && box && box.pct > pctEff) && (
+          <div style={{ fontSize: 10, fontWeight: 600, color: '#6a6a68', background: '#f5f5f0',
+            border: '1px solid #e8e8e0', borderRadius: 6, padding: '2px 6px', alignSelf: 'flex-start',
+            marginTop: 2 }}>
+            Caja de {item.unidades_por_caja} u
+          </div>
+        )}
         {variantOpts ? (
           /* En la card NO metemos la lista de variantes (estiraba el recuadro y
              rompía la grilla cuando eran muchas). Estilo Amazon: un botón
@@ -1373,7 +1383,10 @@ function VariantPicker({ item, options, carrito, onAdd, onRemove, label, maxH = 
                     width: 32, height: 32, border: `1px solid ${G}`, borderRadius: 6, background: '#fff',
                     color: G, fontSize: 15, fontWeight: 700, cursor: 'pointer', lineHeight: 1,
                     display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{'\u2212'}</button>
-                  <span style={{ minWidth: 18, textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#1a1a18' }}>{q}</span>
+                  <input type="number" inputMode="numeric" min="0" value={q} aria-label={`Cantidad de ${o.label}`}
+                    onChange={e => { const v = parseInt(e.target.value, 10); if (isNaN(v) || v <= 0) { for (let i = 0; i < q; i++) onRemove(item, o.id); } else { const d = v - q; if (d > 0) for (let i = 0; i < d; i++) onAdd(item, o.id); else if (d < 0) for (let i = 0; i < -d; i++) onRemove(item, o.id); } }}
+                    onFocus={e => e.target.select()}
+                    style={{ width: 46, height: 32, boxSizing: 'border-box', textAlign: 'center', fontSize: 13, fontWeight: 700, color: '#1a1a18', border: '1px solid #e0e0d8', borderRadius: 6, background: '#fafaf7', outline: 'none', padding: 0, MozAppearance: 'textfield' }} />
                   <button onClick={() => onAdd(item, o.id)} aria-label={`Agregar ${o.label}`} style={{
                     width: 32, height: 32, border: 'none', borderRadius: 6, background: G,
                     color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer', lineHeight: 1,
@@ -3071,6 +3084,7 @@ function CartDrawer({ carrito, items, session, onClose, onConfirm, onCartClear, 
             ...(l.tramos && l.tramos.length > 1 ? { tramos: l.tramos.map(t => ({
               unidades: t.unidades, precioUnit: t.precioUnit, distribuidor: !!t.distribuidor,
             })) } : {}),
+            ...(l.variantId ? { variantId: l.variantId, variantSku: l.variantSku || '' } : {}),
           })),
           notas, total: totalConEnvio,
           envioCosto, envioMetodo: metodoSelEnvio ? metodoSelEnvio.nombre : '',

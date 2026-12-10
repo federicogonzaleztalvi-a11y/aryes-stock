@@ -55,6 +55,7 @@ export function generarOrdenPDF(data) {
       fila('RUT', c.rut);
       const dir = [c.direccion, c.ciudad].filter(Boolean).join(', ');
       fila('Direccion de entrega', dir);
+      fila('Medio de entrega', data.envioMetodo);
       const hor = (c.horarioDesde && c.horarioHasta) ? (c.horarioDesde + ' a ' + c.horarioHasta) : '';
       fila('Horario de entrega', hor);
       fila('Zona', c.zonaEntrega);

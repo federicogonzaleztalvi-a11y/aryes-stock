@@ -30,6 +30,27 @@ describe('buildLineas', () => {
     expect(l.medida).toBe('kg');
   });
 
+  it('usa el SKU de la variante como código (producto padre sin código propio)', () => {
+    // Productos con sabores/colores: el código real es el SKU de la variante;
+    // el producto padre suele tener codigo vacío.
+    const base = { 'uuid-1': { precio: 100, codigo: '' } };
+    const items = [{ id: 'uuid-1', nombre: 'Esencia — Almendra', cantidad: 2, precioUnit: 100, subtotal: 200, variantId: 'v1', variantSku: '4542064' }];
+    const [l] = buildLineas(items, base);
+    expect(l.codigo).toBe('4542064');
+  });
+
+  it('el SKU de variante tiene prioridad sobre el código del padre', () => {
+    const items = [{ id: 'uuid-1', nombre: 'X — rojo', precioUnit: 90, variantSku: 'SKU-ROJO' }];
+    const [l] = buildLineas(items, BASE);
+    expect(l.codigo).toBe('SKU-ROJO');
+  });
+
+  it('sin variante usa el código del producto (baseMap)', () => {
+    const items = [{ id: 'uuid-1', precioUnit: 90 }];
+    const [l] = buildLineas(items, BASE);
+    expect(l.codigo).toBe('COD-1');
+  });
+
   it('precioBase cae al precioUnit si el producto no está en baseMap', () => {
     const items = [{ id: 'desconocido', nombre: 'X', cantidad: 1, precioUnit: 70 }];
     const [l] = buildLineas(items, BASE);

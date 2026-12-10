@@ -20,7 +20,11 @@ export function buildLineas(items, baseMap = {}) {
   const out = [];
   (items || []).forEach((i) => {
     const id = pid(i);
-    const codigo = baseMap[id]?.codigo || '';
+    // Código de la línea: en productos con variantes (sabores/colores) el código
+    // real es el SKU de la variante elegida (el producto padre suele no tener
+    // código propio). El portal/bot manda `variantSku` por línea; cae al código
+    // del producto cuando no es una variante.
+    const codigo = i.variantSku || i.variant_sku || baseMap[id]?.codigo || '';
     // Peso/volumen por unidad (products.peso_kg) y su unidad de medida
     // (products.unit: kg/lt/un…). Sirven para mostrar el total en kg/lt del
     // producto en el pedido (qty × pesoKg) en el layout detallado. Opcionales.

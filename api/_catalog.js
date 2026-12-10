@@ -148,7 +148,7 @@ export async function getCatalogoCliente({ org, clienteId = '' }) {
 
   // ── 1. Productos + reservas activas (ATP) + overrides del cliente ──────────
   const prodQuery = [
-    'select=uuid,name,unit,category,subcategoria,brand,precio_venta,peso_kg,stock,min_stock,imagen_url,descripcion,iva_rate,min_order_qty,volume_tiers,variants,unidades_por_caja,descuento_caja,atributos',
+    'select=uuid,name,codigo,unit,category,subcategoria,brand,precio_venta,peso_kg,stock,min_stock,imagen_url,descripcion,iva_rate,min_order_qty,volume_tiers,variants,unidades_por_caja,descuento_caja,atributos',
     `org_id=eq.${org}`,
     'order=category.asc,name.asc',
     'limit=500',
@@ -372,6 +372,7 @@ export async function getCatalogoCliente({ org, clienteId = '' }) {
     return {
       id: p.uuid,
       nombre: p.name,
+      codigo: p.codigo || '',
       unidad: normalizeUnit(p.unit),
       categoria: p.category || 'General',
       subcategoria: p.subcategoria || '',

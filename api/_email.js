@@ -124,6 +124,7 @@ export const templates = {
             ${cliRow('Código', cli.codigo)}
             ${cliRow('RUT', cli.rut)}
             ${cliRow('Dirección de entrega', dir)}
+            ${cliRow('Medio de entrega', extra.envioMetodo)}
             ${cliRow('Horario de entrega', hor)}
             ${cliRow('Zona', cli.zonaEntrega)}
             ${cliRow('Condición de pago', condPagoLabel(cli.condPago))}
