@@ -1,6 +1,7 @@
 // src/tabs/PortalAdminTab.jsx
 // Vista admin del portal B2B — gestión de pedidos y catálogo
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { db, SB_URL, getAuthHeaders } from '../lib/constants.js';
 import { T, Btn } from '../lib/ui.jsx';
 import { useApp } from '../context/AppContext.tsx';
@@ -36,6 +37,16 @@ export default function PortalAdminTab() {
   const [filtro, setFiltro] = useState('todos');
   const [msg, setMsg] = useState('');
   const [importando, setImportando] = useState(false);
+
+  // Índice de productos por id para enriquecer las líneas del pedido con la misma
+  // info que la orden de compra: código, peso/unidad de medida y precio base (para
+  // el descuento). Los ítems guardados sólo traen nombre/cantidad/precioUnit/subtotal.
+  const prodById = useMemo(() => {
+    const m = {};
+    (products || []).forEach(p => { if (p?.id) m[p.id] = p; });
+    return m;
+  }, [products]);
+  const MEDIDA_OK = (u) => /^(kg|kgs|g|gr|grs|lt|lts|l|litro|litros|ml|cc)$/i.test(String(u || '').trim());
 
   const importarAVenta = async (order) => {
     if (importando) return;
@@ -279,11 +290,13 @@ export default function PortalAdminTab() {
         )}
       </div>
 
-      {/* Panel detalle pedido */}
-      {pedidoSel && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:9000, display:'flex', alignItems:'center', justifyContent:'center' }}
+      {/* Panel detalle pedido — en portal a document.body para que el overlay
+          quede fijo al viewport (centrado), no atrapado por el contenedor de
+          contenido del admin (si no, el modal aparecía abajo y había que scrollear). */}
+      {pedidoSel && createPortal((
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:9000, display:'flex', alignItems:'center', justifyContent:'center', padding:16 }}
           onClick={() => setPedidoSel(null)}>
-          <div style={{ background:'#fff', borderRadius:12, width:560, maxHeight:'85vh', overflowY:'auto', padding:28, fontFamily:T.sans }}
+          <div style={{ background:'#fff', borderRadius:12, width:620, maxWidth:'100%', maxHeight:'85vh', overflowY:'auto', padding:28, fontFamily:T.sans }}
             onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:20 }}>
@@ -302,16 +315,61 @@ export default function PortalAdminTab() {
               {pedidoSel.cargado_por && <div style={{ fontSize:12, color:T.textSm, marginTop:2 }}>Cargado por: {pedidoSel.cargado_por}</div>}
             </div>
 
-            {/* Items */}
+            {/* Items — mismos criterios que la orden de compra: Código · Producto (+ total
+                kg/lt) · Cant · P. base · Dto · Subtotal. El subtotal viene de la línea
+                guardada (no se recalcula → antes daba $0.00); el código/peso/base se
+                toman del producto en catálogo por productId. */}
             <div style={{ marginBottom:16 }}>
               <div style={{ fontSize:10, fontWeight:700, color:'#888', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:8 }}>Productos</div>
-              {(Array.isArray(pedidoSel.items) ? pedidoSel.items : JSON.parse(pedidoSel.items || '[]')).map((it, i) => (
-                <div key={i} style={{ display:'flex', justifyContent:'space-between', padding:'8px 0', borderBottom:`1px solid ${T.border}`, fontSize:13 }}>
-                  <span style={{ color:T.text, flex:1 }}>{it.nombre || it.name || '—'}</span>
-                  <span style={{ color:T.textSm, marginLeft:12 }}>{it.cantidad || it.qty} {it.unidad || 'u.'}</span>
-                  <span style={{ color:G, fontWeight:600, marginLeft:12 }}>${Number((it.cantidad || it.qty) * (it.precio || it.price || 0)).toFixed(2)}</span>
-                </div>
-              ))}
+              <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12 }}>
+                <thead>
+                  <tr style={{ borderBottom:`2px solid ${T.border}`, color:'#888' }}>
+                    <th style={{ textAlign:'left', padding:'6px 4px', fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Código</th>
+                    <th style={{ textAlign:'left', padding:'6px 4px', fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Producto</th>
+                    <th style={{ textAlign:'right', padding:'6px 4px', fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Cant</th>
+                    <th style={{ textAlign:'right', padding:'6px 4px', fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>P. base</th>
+                    <th style={{ textAlign:'right', padding:'6px 4px', fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Dto</th>
+                    <th style={{ textAlign:'right', padding:'6px 4px', fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(Array.isArray(pedidoSel.items) ? pedidoSel.items : (() => { try { return JSON.parse(pedidoSel.items || '[]'); } catch { return []; } })()).map((it, i) => {
+                    const p = prodById[it.productId || it.id] || {};
+                    const qty = Number(it.cantidad ?? it.qty) || 0;
+                    const unit = Number(it.precioUnit) || 0;
+                    const base = Number(p.precioVenta) || 0;
+                    const dto = base > 0 && unit < base ? Math.round((base - unit) / base * 100) : 0;
+                    const pesoKg = Number(p.pesoKg) || 0;
+                    const medida = String(p.unit || '').trim();
+                    const showMed = MEDIDA_OK(medida) && pesoKg > 0;
+                    const totMed = pesoKg * qty;
+                    const sub = Number(it.subtotal) || (unit * qty);
+                    return (
+                      <tr key={i} style={{ borderBottom:`1px solid ${T.border}`, verticalAlign:'top' }}>
+                        <td style={{ padding:'8px 4px', color: p.codigo ? '#6a6a68' : '#c9c9c5', fontWeight:600, whiteSpace:'nowrap' }}>{p.codigo || '—'}</td>
+                        <td style={{ padding:'8px 4px', color:T.text }}>{it.nombre || it.name || '—'}</td>
+                        <td style={{ padding:'8px 4px', textAlign:'right', color:T.textSm, whiteSpace:'nowrap' }}>
+                          {qty} {it.unidad || 'u'}
+                          {showMed && <div style={{ color:'#9a9a98', fontSize:11, marginTop:2 }}>{Number.isInteger(totMed) ? totMed : totMed.toFixed(2)} {medida.toLowerCase()}</div>}
+                        </td>
+                        <td style={{ padding:'8px 4px', textAlign:'right', color:T.text, whiteSpace:'nowrap' }}>{base > 0 ? `$${base.toFixed(2)}` : '-'}</td>
+                        <td style={{ padding:'8px 4px', textAlign:'right' }}>{dto > 0 ? <span style={{ color:G, fontWeight:700 }}>-{dto}%</span> : <span style={{ color:T.textSm }}>-</span>}</td>
+                        <td style={{ padding:'8px 4px', textAlign:'right', color:T.text, fontWeight:700, whiteSpace:'nowrap' }}>${sub.toFixed(2)}</td>
+                      </tr>
+                    );
+                  })}
+                  {Number(pedidoSel.envio_costo) > 0 && (
+                    <tr style={{ borderBottom:`1px solid ${T.border}`, verticalAlign:'top' }}>
+                      <td style={{ padding:'8px 4px', color:'#c9c9c5', fontWeight:600 }}>—</td>
+                      <td style={{ padding:'8px 4px', color:T.text }}>Envío{pedidoSel.envio_metodo ? ' — ' + pedidoSel.envio_metodo : ''}</td>
+                      <td style={{ padding:'8px 4px', textAlign:'right', color:T.textSm }}>1</td>
+                      <td style={{ padding:'8px 4px', textAlign:'right', color:T.textSm }}>-</td>
+                      <td style={{ padding:'8px 4px', textAlign:'right', color:T.textSm }}>-</td>
+                      <td style={{ padding:'8px 4px', textAlign:'right', color:T.text, fontWeight:700, whiteSpace:'nowrap' }}>${Number(pedidoSel.envio_costo).toFixed(2)}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
               <div style={{ display:'flex', justifyContent:'flex-end', marginTop:10, fontSize:15, fontWeight:700, color:G }}>
                 Total: ${Number(pedidoSel.total || 0).toFixed(2)}
               </div>
@@ -323,7 +381,6 @@ export default function PortalAdminTab() {
                 <div style={{ fontSize:10, fontWeight:700, color:'#1e40af', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:6 }}>Envío</div>
                 <div style={{ fontSize:14, fontWeight:700, color:T.text }}>{pedidoSel.envio_metodo || '—'}</div>
                 {pedidoSel.envio_destino && <div style={{ fontSize:13, color:T.textSm, marginTop:2 }}>Destino: {pedidoSel.envio_destino}</div>}
-                {Number(pedidoSel.envio_costo) > 0 && <div style={{ fontSize:12, color:T.textSm, marginTop:2 }}>Flete (ya sumado al total): ${Number(pedidoSel.envio_costo).toFixed(2)}</div>}
               </div>
             )}
 
@@ -373,7 +430,7 @@ export default function PortalAdminTab() {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
     </div>
   );
 }
