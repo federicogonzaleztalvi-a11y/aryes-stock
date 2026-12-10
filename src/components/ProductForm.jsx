@@ -268,6 +268,31 @@ const ProductForm=({product,suppliers,onSave,onClose,brandCfg,categories=[],subc
           <span style={{fontFamily:T.sans,fontSize:12,color:T.textSm}}>unidades</span>
         </div>
       </Field>
+      {/* Descuentos propios del producto (solo lectura). Son los que guarda el producto
+          (descuento_caja + volume_tiers) y los que ve el cliente SIN una lista con reglas
+          propias. Se muestran acá para que al abrir el producto no parezca que "no hay
+          descuentos" (antes no figuraban en ningún lado del admin aunque el portal sí los
+          mostraba). Se editan en Precios; las listas pueden tener reglas distintas. */}
+      {((Number(f.descuento_caja) > 0 && Number(f.unidades_por_caja) > 0) ||
+        (Array.isArray(f.volume_tiers) && f.volume_tiers.some(t => Number(t?.dto) > 0))) && (
+        <Field label="Descuentos del producto" hint="Solo lectura. Son los descuentos propios de este producto (los que ve un cliente sin lista especial). Se editan en Precios; una lista de precios puede tener reglas distintas.">
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            {Number(f.descuento_caja) > 0 && Number(f.unidades_por_caja) > 0 && (
+              <span style={{background:"#ecfdf5",border:"1px solid #a7f3d0",color:"#047857",borderRadius:20,padding:"4px 12px",fontSize:12,fontWeight:600,fontFamily:T.sans}}>
+                Caja de {f.unidades_por_caja}: −{Math.round(Number(f.descuento_caja))}%
+              </span>
+            )}
+            {(Array.isArray(f.volume_tiers) ? f.volume_tiers : [])
+              .filter(t => Number(t?.dto) > 0 && Number(t?.min) > 1)
+              .sort((a, b) => Number(a.min) - Number(b.min))
+              .map((t, i) => (
+                <span key={i} style={{background:"#ecfdf5",border:"1px solid #a7f3d0",color:"#047857",borderRadius:20,padding:"4px 12px",fontSize:12,fontWeight:600,fontFamily:T.sans}}>
+                  Desde {Math.floor(Number(t.min))} un.: −{Math.round(Number(t.dto))}%
+                </span>
+              ))}
+          </div>
+        </Field>
+      )}
       <Field label="Variantes" hint="Opcional — opciones que el cliente elige en el portal (colores, sabores, talles...). Comparten precio, IVA y stock de este producto. Ej: un colorante con 16 colores en una sola card.">
         <div style={{display:"grid",gap:8}}>
           {variants.options.length>0&&(
