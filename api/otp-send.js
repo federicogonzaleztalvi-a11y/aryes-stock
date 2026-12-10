@@ -80,11 +80,6 @@ export default async function handler(req, res) {
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
   // IP real (no el primer valor spoofable de x-forwarded-for). Ver _client-ip.js.
   const _ip = getClientIp(req);
-  // Rate limit persistente (Supabase RPC) — efectivo en serverless multi-instancia.
-  // El Map en memoria anterior no servía: cada lambda tenía su propio Map.
-  if (!(await checkRateLimit('otp-send:' + _ip, 600, 5, { failClosed: true })))
-    return res.status(429).json({ error: 'Demasiadas solicitudes. Esperá un momento.' });
-
 
   const { tel } = req.body || {};
   // SECURITY: org determina a qué tenant pertenece la sesión. Se sanitiza y el
@@ -97,6 +92,28 @@ export default async function handler(req, res) {
   if (telClean.length < 8) return res.status(400).json({ error: 'Teléfono inválido' });
 
   const key = SB_SVC_KEY || SB_ANON;
+
+  // Freno por-NÚMERO, ANTES del límite por IP: si ya hay un código vivo emitido hace
+  // < 60s para este tel+org, pedimos que revise WhatsApp o espere, SIN gastar el cupo
+  // de IP. Así tocar "reenviar" varias veces sobre el MISMO número ya no deja al
+  // cliente bloqueado ~10 min (era la causa de "mandé dos códigos y se traba": el
+  // límite por IP corría primero y cada rebote de 60s le quemaba un cupo igual).
+  // SECURITY: scope por org_id (un mismo tel puede ser cliente de varias orgs).
+  const sinceRecent = new Date(Date.now() - 60000).toISOString();
+  const recentRes = await fetch(
+    `${SB_URL}/rest/v1/otp_sessions?tel=eq.${encodeURIComponent(telClean)}&org_id=eq.${encodeURIComponent(org)}&used=eq.false&expires_at=gte.${new Date().toISOString()}&created_at=gte.${encodeURIComponent(sinceRecent)}&limit=1`,
+    { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' } }
+  );
+  const recent = recentRes.ok ? await recentRes.json() : [];
+  if (recent?.length) {
+    return res.status(429).json({ error: 'Ya te enviamos un código por WhatsApp. Revisá tus mensajes o esperá 1 minuto para pedir otro.' });
+  }
+
+  // Rate limit por IP (persistente, multi-instancia): frena el abuso que ROTA entre
+  // números. Sólo lo consumen los envíos que pasan el freno por-número de arriba, así
+  // un cliente legítimo con UN número no se auto-bloquea. 6 envíos / 5 min, fail-closed.
+  if (!(await checkRateLimit('otp-send:' + _ip, 300, 6, { failClosed: true })))
+    return res.status(429).json({ error: 'Demasiadas solicitudes. Esperá unos minutos e intentá de nuevo.' });
 
   // Buscar el cliente por teléfono, SCOPED al org y tolerante al formato del número
   // guardado (espacios/guiones/+ → ej. "+598 96 425 798"). Ver api/_client-lookup.js.
@@ -116,20 +133,6 @@ export default async function handler(req, res) {
     const orgs = await orgRes.json();
     if (orgs?.[0]?.whatsapp_sender) org_sender = orgs[0].whatsapp_sender;
   } catch(e) { console.warn('[otp-send] Could not fetch org sender:', e.message); }
-
-  // Rate limit: bloquear si ya existe un OTP activo en los últimos 60 segundos
-  const since = new Date(Date.now() - 60000).toISOString();
-  // SECURITY: scope por org_id. Un mismo teléfono puede ser cliente de varias
-  // orgs (un comercio que compra a dos distribuidoras en Pazque). Sin el scope,
-  // un OTP de la org A serviría para autenticar en la org B (cross-tenant).
-  const recentRes = await fetch(
-    `${SB_URL}/rest/v1/otp_sessions?tel=eq.${encodeURIComponent(telClean)}&org_id=eq.${encodeURIComponent(org)}&used=eq.false&expires_at=gte.${new Date().toISOString()}&created_at=gte.${encodeURIComponent(since)}&limit=1`,
-    { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' } }
-  );
-  const recent = await recentRes.json();
-  if (recent?.length) {
-    return res.status(429).json({ error: 'Ya enviamos un código. Esperá 1 minuto antes de pedir otro.' });
-  }
 
   // Invalidar OTPs anteriores del mismo tel+org antes de generar uno nuevo
   await fetch(`${SB_URL}/rest/v1/otp_sessions?tel=eq.${encodeURIComponent(telClean)}&org_id=eq.${encodeURIComponent(org)}&used=eq.false`, {
