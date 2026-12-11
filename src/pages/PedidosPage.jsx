@@ -4825,9 +4825,11 @@ function scoreDoc(doc, tokens) {
   let score = 0;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (doc.name.startsWith(t)) score += 100;
+    if (doc.cod && doc.cod === t) score += 120;        // código EXACTO: es justo ese producto, va primero
+    else if (doc.name.startsWith(t)) score += 100;
     else if (doc.nameWordStart.indexOf('\u0001' + t) !== -1) score += 60; // arranque de palabra en el nombre
     else if (doc.name.includes(t)) score += 40;
+    else if (doc.cod && doc.cod.includes(t)) score += 50; // código parcial: match fuerte (pesa más que marca)
     else if (doc.marca.includes(t)) score += 30;
     else if (doc.vars.includes(t)) score += 20; // matcheó en una variante (sabor/color): es algo que se puede pedir
     else if (doc.cat.includes(t)) score += 16;
@@ -5362,6 +5364,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       const base = {
         id: p.id, nombre: p.name, precio: p.price, categoria: p.category,
         unidad: p.unit || 'un', marca: p.brand || p.category,
+        codigo: p.sku || '',
         imagen_url: p.imagen_url || null, iva_rate: p.iva_rate || 22,
         stock: p.stock || 100,
       };
@@ -5693,12 +5696,15 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       // Variantes (sabor/color/tamaño): sus etiquetas también deben matchear. Un
       // "Yogurt" con variante "Frutilla" tiene que salir al buscar "frutilla".
       const vars  = deburr((i.variants?.options || []).map(o => o.label).join(' '));
+      // Código del producto (SKU): buscar por código debe encontrar el producto.
+      // Patrón mayorista — el comprador suele saber el código y lo tipea directo.
+      const cod   = deburr(i.codigo || '');
       const nameWordStart = '\u0001' + name.split(/\s+/).filter(Boolean).join('\u0001');
       // Palabras candidatas para el fuzzy: nombre+marca+categoría+variantes (no
       // descripción, para acotar ruido y costo). Sólo palabras de >2 letras.
       const wordSet = new Set();
       (name + ' ' + marca + ' ' + cat + ' ' + vars).split(/\s+/).forEach(w => { if (w.length > 2) wordSet.add(w); });
-      m.set(i.id, { name, nameWordStart, marca, cat, desc, vars, words: [...wordSet], hasImg: !!i.imagen_url, inStock: Number(i.stock) > 0 });
+      m.set(i.id, { name, nameWordStart, marca, cat, desc, vars, cod, words: [...wordSet], hasImg: !!i.imagen_url, inStock: Number(i.stock) > 0 });
     }
     return m;
   }, [items]);
@@ -5723,7 +5729,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       if (tokens.length) {
         const doc = searchDocs.get(i.id);
         if (!doc) continue;
-        const hay = `${doc.name} ${doc.marca} ${doc.cat} ${doc.desc} ${doc.vars}`;
+        const hay = `${doc.name} ${doc.marca} ${doc.cat} ${doc.desc} ${doc.vars} ${doc.cod}`;
         let all = true;
         for (let t = 0; t < tokens.length; t++) {
           if (!tokenMatchesDoc(tokens[t], hay, doc.words)) { all = false; break; }
@@ -5754,7 +5760,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
     for (const i of items) {
       const doc = searchDocs.get(i.id);
       if (!doc) continue;
-      const hay = `${doc.name} ${doc.marca} ${doc.cat} ${doc.desc} ${doc.vars}`;
+      const hay = `${doc.name} ${doc.marca} ${doc.cat} ${doc.desc} ${doc.vars} ${doc.cod}`;
       let all = true;
       for (let t = 0; t < tokens.length; t++) {
         if (!tokenMatchesDoc(tokens[t], hay, doc.words)) { all = false; break; }
@@ -5764,7 +5770,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
       // ¿El nombre/marca/categoría ya contiene lo buscado? Si NO, matcheó por una
       // variante → mostramos CUÁL (ej: "Aromas en polvo · Frutilla") y le reservamos
       // lugar en el dropdown para que no lo tapen los productos que lo tienen en el nombre.
-      const enTexto = `${doc.name} ${doc.marca} ${doc.cat} ${doc.desc}`;
+      const enTexto = `${doc.name} ${doc.marca} ${doc.cat} ${doc.desc} ${doc.cod}`;
       const inName = tokens.every(t => enTexto.includes(t));
       let matchVar = null;
       if (!inName && i.variants?.options?.length) {
@@ -6018,7 +6024,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
                 <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: GRAY }}>{Icon.search}</div>
                 <input value={busq}
                   onChange={e => { setBusq(e.target.value); if (detalle) setDetalle(null); setSugOpen(true); setSugIdx(-1); }}
-                  placeholder="Buscar producto o marca..." aria-label="Buscar producto o marca"
+                  placeholder="Buscar producto, marca o código..." aria-label="Buscar producto, marca o código"
                   role="combobox" aria-expanded={sugOpen && sugerencias.length > 0} aria-autocomplete="list"
                   onKeyDown={e => {
                     if (!sugOpen || sugerencias.length === 0) return;
