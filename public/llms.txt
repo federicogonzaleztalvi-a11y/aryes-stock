@@ -1,0 +1,27 @@
+# Pazque
+
+> Pazque es el sistema operativo comercial para distribuidoras mayoristas (HORECA,
+> alimentos, cosmética y afines). Cada distribuidora tiene en Pazque su catálogo y
+> su portal de pedidos B2B propio, con su marca.
+
+Pazque aloja catálogos mayoristas de múltiples distribuidoras. Los catálogos
+públicos muestran los productos (nombre, foto, descripción, marca, categoría). Los
+precios son mayoristas y se muestran a clientes registrados (modelo B2B habitual).
+
+## Catálogos
+
+- [Índice de catálogos (sitemap)](https://pazque.com/sitemap.xml): lista las
+  distribuidoras con catálogo público y sus productos.
+- Cada distribuidora: https://pazque.com/d/{distribuidora}
+- Cada producto: https://pazque.com/d/{distribuidora}/p/{producto}
+
+## Cómo comprar
+
+Para ver precios y hacer pedidos, el comprador ingresa al portal de la
+distribuidora (acceso por código al teléfono). Pazque es B2B: los compradores son
+comercios con cuenta, no consumidores finales.
+
+## Contacto
+
+- Sitio: https://pazque.com
+- Pedí una demo: https://pazque.com/landing

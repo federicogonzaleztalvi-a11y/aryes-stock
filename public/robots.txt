@@ -3,3 +3,28 @@ Allow: /
 
 # Consola privada del dueño — fuera de los buscadores.
 Disallow: /owner
+# Portales con sesión (OTP) — no son contenido indexable.
+Disallow: /app/
+Disallow: /app-movil
+Disallow: /vendedor
+Disallow: /asistente
+Disallow: /driver
+Disallow: /reset-password
+
+# Crawlers de IA — permitidos explícitamente (descubrimiento por IA / GEO).
+User-agent: GPTBot
+Allow: /
+User-agent: OAI-SearchBot
+Allow: /
+User-agent: ChatGPT-User
+Allow: /
+User-agent: ClaudeBot
+Allow: /
+User-agent: Claude-Web
+Allow: /
+User-agent: PerplexityBot
+Allow: /
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://pazque.com/sitemap.xml

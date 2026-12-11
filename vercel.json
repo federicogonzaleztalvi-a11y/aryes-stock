@@ -13,6 +13,15 @@
     "api/catalogo.js": {
       "maxDuration": 10
     },
+    "api/comprador-agente.js": {
+      "maxDuration": 30
+    },
+    "api/d.js": {
+      "maxDuration": 10
+    },
+    "api/sitemap.js": {
+      "maxDuration": 15
+    },
     "api/pedido.js": {
       "maxDuration": 10
     },
@@ -80,7 +89,23 @@
       "destination": "/api/:path*"
     },
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/d/:org/sitemap.xml",
+      "destination": "/api/sitemap?org=:org"
+    },
+    {
+      "source": "/d/:org/p/:slug",
+      "destination": "/api/d?org=:org&slug=:slug"
+    },
+    {
+      "source": "/d/:org",
+      "destination": "/api/d?org=:org"
+    },
+    {
+      "source": "/((?!api/|assets/|d/|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ],
@@ -111,7 +136,7 @@
       ]
     },
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/((?!api/|assets/|d/|sitemap\\.xml|robots\\.txt|llms\\.txt).*)",
       "headers": [
         {
           "key": "Cache-Control",

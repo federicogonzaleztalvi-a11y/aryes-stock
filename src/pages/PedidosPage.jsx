@@ -9,6 +9,7 @@ import EstadoCuentaPDF from '../components/EstadoCuentaPDF.jsx';
 import EstadoCuentaPortal from '../components/EstadoCuentaPortal.jsx';
 import IvaLine from '../components/IvaLine.jsx';
 import VozPedido from '../components/VozPedido.jsx';
+import AsistenteCompra from '../components/AsistenteCompra.jsx';
 import { demoHoreca } from '../demo/demo-horeca.js';
 import { demoBebidas } from '../demo/demo-bebidas.js';
 import { demoLimpieza } from '../demo/demo-limpieza.js';
@@ -6903,6 +6904,16 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
         onClose={() => setVozOpen(false)}
         onConfirm={confirmVoz}
       />
+
+      {/* Asistente de compras (Capa 2) — opt-in por-org, sólo con sesión de cliente.
+          Reusa confirmVoz para agregar la propuesta al carrito; el cliente confirma. */}
+      {brandCfg?.asistenteCompra && session && !publicMode && !vendorMode && (
+        <AsistenteCompra
+          token={session?.token}
+          isMobile={isMobile}
+          onConfirm={confirmVoz}
+        />
+      )}
 
       {/* Estado de cuenta modal */}
       {showEstadoCuenta && (
