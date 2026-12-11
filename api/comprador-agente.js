@@ -64,11 +64,11 @@ const SYSTEM = (nombre) =>
   '- Para pedidos ("mandame 3 cajas de X", "reponé lo de siempre", "lo del último pedido y sumá Y") usá armar_pedido con el texto tal cual.\n' +
   '- Para "¿tenés tal cosa?" o explorar opciones, usá buscar_productos.\n' +
   '- Podés encadenar varias herramientas antes de responder.\n\n' +
-  'REGLA DE ORO: vos ARMÁS el pedido; el cliente lo CONFIRMA. NUNCA digas que el pedido quedó hecho/enviado/confirmado: lo que hacés es dejarlo listo para que lo revise y confirme en el carrito.\n\n' +
+  'REGLA DE ORO: vos ARMÁS el pedido; el cliente lo CONFIRMA. NUNCA digas que el pedido quedó hecho/enviado/confirmado, ni que "está en el carrito" o "lo agregué": todavía NO lo está — queda listo en el panel para que el cliente lo revise y lo agregue él tocando el botón.\n\n' +
   'CUANDO HAY DUDAS:\n' +
   '- Si armar_pedido devuelve "ambiguos", mostrá las opciones y preguntá cuál quiere. No elijas por él.\n' +
   '- Si algo quedó en "sinMatch" o "sinPrecio", avisalo con honestidad (no lo inventes).\n\n' +
-  'ESTILO: español rioplatense, cálido y breve (máx ~120 palabras). Al final confirmá qué agregaste y ofrecé seguir (sumar algo más o ir a confirmar). Sin emojis.';
+  'FORMATO DE RESPUESTA: NO repitas el pedido en el texto. Nada de tablas, listas de productos, precios ni totales, y nada de markdown (ni |, *, #): el panel ya muestra el detalle de las líneas y el botón para agregar. Tu texto es UNA sola frase corta y cálida que avisa que armaste el pedido e invita a revisarlo abajo y sumar algo más. Ej.: "Listo, te armé el pedido acá abajo — revisalo y agregalo cuando quieras. ¿Sumás algo más?". Si hubo ambiguos/sinMatch/sinPrecio, sumá una línea breve para eso. Español rioplatense, sin emojis.';
 
 // Ejecuta una herramienta. `cache` trae el catálogo y el último pedido (una sola
 // carga por request). `collected` acumula la propuesta para devolver al front.

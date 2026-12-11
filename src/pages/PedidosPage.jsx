@@ -4944,6 +4944,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
   const [listas,   setListas]   = useState(() => loadListas((vendorSession || loadSession())?.clienteId));
   const [showCart, setShowCart] = useState(false);
   const [vozOpen,  setVozOpen]  = useState(false); // modal "Pedí por voz"
+  const [asistenteOpen, setAsistenteOpen] = useState(false); // chat "Asistente de compras" (voz + texto)
   const [loading,  setLoading]  = useState(false);
   const [ddOpen,   setDdOpen]   = useState(false);
   const [ddTop,    setDdTop]    = useState(0); // en mobile el panel es fixed: guardamos el borde inferior del botón para anclarlo ahí
@@ -5019,6 +5020,7 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
   // back nativo. Hook compartido con los 3 portales.
   useSwipeBack(() => {
     if (pickSheet) { setPickSheet(null); return true; }
+    if (asistenteOpen) { setAsistenteOpen(false); return true; }
     if (vozOpen) { setVozOpen(false); return true; }
     if (showCart) { setShowCart(false); return true; }
     if (ddOpen || udOpen) { setDdOpen(false); setUdOpen(false); return true; }
@@ -6092,9 +6094,15 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
                     )}
                   </div>
                 )}
-                {brandCfg?.portalVoz !== false && (
-                  <button type="button" onClick={() => setVozOpen(true)}
-                    aria-label="Pedir por voz" title="Pedí por voz"
+                {(() => {
+                  // Un solo acceso: si la org tiene el asistente (voz + texto) habilitado
+                  // y hay sesión, el micrófono abre el chat; si no, abre el "Pedí por voz".
+                  const useAsistente = brandCfg?.asistenteCompra && session && !publicMode && !vendorMode;
+                  if (!useAsistente && brandCfg?.portalVoz === false) return null;
+                  return (
+                  <button type="button" onClick={() => (useAsistente ? setAsistenteOpen(true) : setVozOpen(true))}
+                    aria-label={useAsistente ? 'Abrir asistente de compras' : 'Pedir por voz'}
+                    title={useAsistente ? 'Asistente — pedí por voz o escribiendo' : 'Pedí por voz'}
                     style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
                       width: 34, height: 34, borderRadius: '50%', border: 'none', cursor: 'pointer',
                       background: G, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -6105,7 +6113,8 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
                       <line x1="12" y1="19" x2="12" y2="23" />
                     </svg>
                   </button>
-                )}
+                  );
+                })()}
               </div>
             </div>
           ) : <div style={{ flex: 1 }} />}
@@ -6905,12 +6914,14 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
         onConfirm={confirmVoz}
       />
 
-      {/* Asistente de compras (Capa 2) — opt-in por-org, sólo con sesión de cliente.
-          Reusa confirmVoz para agregar la propuesta al carrito; el cliente confirma. */}
+      {/* Asistente de compras (Capa 2) — voz + texto en un solo acceso: lo abre el
+          botón de la barra de búsqueda. Reusa confirmVoz; el cliente confirma. */}
       {brandCfg?.asistenteCompra && session && !publicMode && !vendorMode && (
         <AsistenteCompra
+          open={asistenteOpen}
           token={session?.token}
           isMobile={isMobile}
+          onClose={() => setAsistenteOpen(false)}
           onConfirm={confirmVoz}
         />
       )}
