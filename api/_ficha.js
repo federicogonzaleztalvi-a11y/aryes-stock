@@ -31,6 +31,15 @@ function norm(s) {
     .trim();
 }
 
+// Palabras vacías que no aportan al match (artículos, preposiciones, conectores).
+// Permiten que "cacao en polvo" matchee "Cacao Polvo" ignorando el "en".
+const STOP = new Set(['de', 'en', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'y', 'o', 'u', 'por', 'con', 'para', 'del', 'al', 'lo', 'sin', 'su']);
+
+// Tokens significativos de una query normalizada (≥2 chars, sin stopwords).
+function tokens(q) {
+  return q.split(' ').filter((t) => t.length >= 2 && !STOP.has(t));
+}
+
 function toFicha(p) {
   const peso = Number(p.peso_kg) > 0 ? ` · ${p.peso_kg} kg` : '';
   const unidad = p.unidad || 'un';
@@ -69,17 +78,29 @@ export function fichaProducto(items, query, { limit = 3 } = {}) {
   const porCodigo = lista.find((p) => p.codigo && norm(p.codigo) === q);
   if (porCodigo) return { matches: [toFicha(porCodigo)] };
 
-  // 2) Scoring por nombre/marca/código (substring, sin acentos).
+  // 2) Scoring por nombre/marca/código. Combina substring (orden exacto) con
+  //    cobertura de tokens (tolera orden distinto y palabras intercaladas como
+  //    "en" en "cacao en polvo" → "Cacao Polvo").
+  const qTokens = tokens(q);
   const scored = [];
   for (const p of lista) {
     const nombre = norm(p.nombre);
     const marca = norm(p.marca);
     const codigo = norm(p.codigo);
+    // Texto buscable: nombre + marca + categoría (para la cobertura de tokens).
+    const hay = norm(`${p.nombre} ${p.marca} ${p.categoria}`);
     let score = 0;
     if (nombre === q) score = 100;
     else if (nombre.startsWith(q)) score = 60;
     else if (nombre.includes(q)) score = 40;
     else if (q.includes(nombre) && nombre.length >= 3) score = 35;
+    // Cobertura de tokens: cuántas palabras significativas de la query aparecen.
+    if (score < 40 && qTokens.length) {
+      const matched = qTokens.filter((t) => hay.includes(t)).length;
+      const cov = matched / qTokens.length;
+      // ≥60% de las palabras presentes → match razonable (0.6→44 … 1.0→60).
+      if (cov >= 0.6) score = Math.max(score, Math.round(20 + cov * 40));
+    }
     if (marca && (marca === q || marca.includes(q) || q.includes(marca))) score += 10;
     if (codigo && codigo.includes(q)) score += 15;
     if (score > 0) scored.push({ p, score, len: nombre.length });

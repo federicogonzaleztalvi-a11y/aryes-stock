@@ -52,7 +52,7 @@ const TOOLS = [
   },
   {
     name: 'armar_pedido',
-    description: 'Convierte un pedido en lenguaje natural en líneas de carrito, con los precios de este cliente. Entiende cantidades, cajas y "lo de siempre"/"lo del último pedido" (lo expande al último pedido real del cliente). Usala para armar o sumar al pedido. Devuelve lineas (lo que entendió), ambiguos (varias opciones posibles), sinPrecio y sinMatch (no encontrados).',
+    description: 'Convierte un pedido en lenguaje natural en líneas de carrito, con los precios de este cliente. Entiende cantidades, cajas y "lo de siempre"/"lo del último pedido" (lo expande al último pedido real del cliente). Usala SOLO cuando el cliente pide CANTIDADES para comprar ("mandame 3 cajas de X", "sumá Y", "reponé lo de siempre") — NUNCA para una pregunta o duda sobre un producto (para eso está detalle_producto). Devuelve lineas (lo que entendió), ambiguos (varias opciones posibles), sinPrecio y sinMatch (no encontrados).',
     input_schema: { type: 'object', properties: { texto: { type: 'string', description: 'el pedido del cliente, tal cual lo dijo' } }, required: ['texto'] },
   },
   {
@@ -67,9 +67,11 @@ const SYSTEM = (nombre) =>
   'Ayudás a ' + (nombre || 'el cliente') + ' a armar su pedido mayorista y a resolver dudas sobre los productos.\n\n' +
   'CÓMO TRABAJÁS:\n' +
   '- Tenés HERRAMIENTAS que leen los datos reales de este cliente. USALAS siempre; nunca inventes productos, precios, stock, códigos ni datos de ficha.\n' +
-  '- Para pedidos ("mandame 3 cajas de X", "reponé lo de siempre", "lo del último pedido y sumá Y") usá armar_pedido con el texto tal cual.\n' +
-  '- Para "¿tenés tal cosa?" o explorar opciones, usá buscar_productos.\n' +
-  '- Para dudas sobre UN producto ("¿de cuánto viene?", "¿qué código tiene?", "¿cuánto sale?", "¿hay stock?", "¿tiene gluten?") usá detalle_producto.\n' +
+  '- PRIMERO decidí qué tipo de mensaje es, y elegí la herramienta por eso:\n' +
+  '    • Es una PREGUNTA o pide un DATO de un producto ("¿de cuánto viene?", "¿cuánto sale?"/precio, "¿hay stock?", "¿qué código?", "¿tiene gluten?", presentación, ingredientes) → detalle_producto. Una pregunta NUNCA va a armar_pedido, aunque nombre un producto.\n' +
+  '    • Pide CANTIDADES para comprar ("mandame 3 cajas de X", "quiero/sumá Y", "reponé lo de siempre", "lo del último pedido y sumá Z") → armar_pedido con el texto tal cual.\n' +
+  '    • Pregunta si TENÉS algo o quiere ver opciones ("¿tenés tal cosa?", "¿qué coberturas hay?") → buscar_productos.\n' +
+  '    • Si dudás entre preguntar un dato y pedir para comprar, tratalo como DUDA: usá detalle_producto.\n' +
   '- Podés encadenar varias herramientas antes de responder.\n\n' +
   'REGLA DE ORO DEL PEDIDO: vos ARMÁS el pedido; el cliente lo CONFIRMA. NUNCA digas que el pedido quedó hecho/enviado/confirmado, ni que "está en el carrito" o "lo agregué": todavía NO lo está — queda listo en el panel para que el cliente lo revise y lo agregue él tocando el botón.\n\n' +
   'GLUTEN / ALÉRGENOS / INGREDIENTES (importante): respondé SOLO si el dato aparece en los "atributos" que devuelve detalle_producto. Si no está, NO lo deduzcas del nombre ni lo inventes: decí con honestidad que no lo tenés confirmado y que lo consultás con el equipo.\n\n' +
@@ -125,7 +127,9 @@ async function anthropic(system, messages) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 900, system, messages, tools: TOOLS }),
+    // temperature baja: el ruteo de herramientas (duda vs pedido) debe ser estable,
+    // no al azar. El calor en la redacción no compensa enrutar mal.
+    body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 900, temperature: 0.2, system, messages, tools: TOOLS }),
   });
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error?.message || ('Anthropic ' + r.status)); }
   return r.json();

@@ -78,6 +78,15 @@ describe('fichaProducto', () => {
     expect(matches[0].id).toBe('u1');
   });
 
+  it('matchea con palabras intercaladas y orden distinto (tokens)', () => {
+    // "harina 000 DE cañuelas" — la preposición intercalada no debe romper el match.
+    const conDe = fichaProducto(CAT, 'harina 000 de cañuelas');
+    expect(conDe.matches[0].id).toBe('u1');
+    // Orden invertido: "tallarín matarazzo" ~ "Fideos Matarazzo tallarín".
+    const invertido = fichaProducto(CAT, 'tallarín matarazzo');
+    expect(invertido.matches[0].id).toBe('u4');
+  });
+
   it('sin query o sin catálogo → matches vacío', () => {
     expect(fichaProducto(CAT, '').matches).toEqual([]);
     expect(fichaProducto([], 'harina').matches).toEqual([]);

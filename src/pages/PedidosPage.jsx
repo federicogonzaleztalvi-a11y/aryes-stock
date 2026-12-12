@@ -5643,6 +5643,12 @@ export default function PedidosPage({ vendorSession = null, onVendorExit = null,
     return () => { cancelled = true; };
   }, [orgReady, session, isPortalDemo, publicChecked]);
 
+  // Al iniciar sesión salimos de modo público: el catálogo público es sólo para
+  // visitantes sin sesión. Si quedara pegado, condiciones con `!publicMode` (p. ej.
+  // useAsistente) tratarían al cliente logueado como visitante y, por ejemplo, le
+  // ocultarían el asistente de compras mostrándole el flujo de voz viejo.
+  useEffect(() => { if (session && publicMode) setPublicMode(false); }, [session, publicMode]);
+
   // En modo público, consultamos si la org tiene "Pedí acceso" activo para mostrar
   // ese CTA en el header (además de "Ingresá"). Mismo flag por-org que usa el login.
   useEffect(() => {
