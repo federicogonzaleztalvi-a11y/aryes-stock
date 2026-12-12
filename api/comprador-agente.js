@@ -27,6 +27,7 @@ import { getBearerToken, validatePortalSession } from './_session.js';
 import { getCatalogoCliente } from './_catalog.js';
 import { interpretarPedido } from './_wa-interpret.js';
 import { getUltimoPedido } from './_ultimo-pedido.js';
+import { fichaProducto } from './_ficha.js';
 
 const ANTHROPIC_KEY = process.env.ANTHROPIC_KEY;
 
@@ -54,21 +55,31 @@ const TOOLS = [
     description: 'Convierte un pedido en lenguaje natural en líneas de carrito, con los precios de este cliente. Entiende cantidades, cajas y "lo de siempre"/"lo del último pedido" (lo expande al último pedido real del cliente). Usala para armar o sumar al pedido. Devuelve lineas (lo que entendió), ambiguos (varias opciones posibles), sinPrecio y sinMatch (no encontrados).',
     input_schema: { type: 'object', properties: { texto: { type: 'string', description: 'el pedido del cliente, tal cual lo dijo' } }, required: ['texto'] },
   },
+  {
+    name: 'detalle_producto',
+    description: 'Devuelve la FICHA de un producto del catálogo del cliente para responder dudas de pre-venta: presentación (unidad y peso), código, precio del cliente, stock disponible, descripción y atributos (ficha técnica: ingredientes, gluten, origen, etc., SOLO si el distribuidor los cargó). Usala para "¿de cuánto viene?", "¿qué código tiene?", "¿cuánto sale?", "¿hay stock?", "¿tiene gluten?". Puede devolver varios candidatos si el nombre es genérico. Para gluten/alérgenos/ingredientes: respondé SOLO si aparece en atributos; si no está, decí que no lo tenés confirmado — nunca lo deduzcas del nombre.',
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'nombre, marca o código del producto sobre el que pregunta' } }, required: ['query'] },
+  },
 ];
 
 const SYSTEM = (nombre) =>
   'Sos el asistente de compras de esta distribuidora, dentro del portal del cliente. ' +
-  'Ayudás a ' + (nombre || 'el cliente') + ' a armar su pedido mayorista.\n\n' +
+  'Ayudás a ' + (nombre || 'el cliente') + ' a armar su pedido mayorista y a resolver dudas sobre los productos.\n\n' +
   'CÓMO TRABAJÁS:\n' +
-  '- Tenés HERRAMIENTAS para buscar productos y armar el pedido con los precios reales de este cliente. USALAS; nunca inventes productos, precios ni cantidades.\n' +
+  '- Tenés HERRAMIENTAS que leen los datos reales de este cliente. USALAS siempre; nunca inventes productos, precios, stock, códigos ni datos de ficha.\n' +
   '- Para pedidos ("mandame 3 cajas de X", "reponé lo de siempre", "lo del último pedido y sumá Y") usá armar_pedido con el texto tal cual.\n' +
   '- Para "¿tenés tal cosa?" o explorar opciones, usá buscar_productos.\n' +
+  '- Para dudas sobre UN producto ("¿de cuánto viene?", "¿qué código tiene?", "¿cuánto sale?", "¿hay stock?", "¿tiene gluten?") usá detalle_producto.\n' +
   '- Podés encadenar varias herramientas antes de responder.\n\n' +
-  'REGLA DE ORO: vos ARMÁS el pedido; el cliente lo CONFIRMA. NUNCA digas que el pedido quedó hecho/enviado/confirmado, ni que "está en el carrito" o "lo agregué": todavía NO lo está — queda listo en el panel para que el cliente lo revise y lo agregue él tocando el botón.\n\n' +
-  'CUANDO HAY DUDAS:\n' +
+  'REGLA DE ORO DEL PEDIDO: vos ARMÁS el pedido; el cliente lo CONFIRMA. NUNCA digas que el pedido quedó hecho/enviado/confirmado, ni que "está en el carrito" o "lo agregué": todavía NO lo está — queda listo en el panel para que el cliente lo revise y lo agregue él tocando el botón.\n\n' +
+  'GLUTEN / ALÉRGENOS / INGREDIENTES (importante): respondé SOLO si el dato aparece en los "atributos" que devuelve detalle_producto. Si no está, NO lo deduzcas del nombre ni lo inventes: decí con honestidad que no lo tenés confirmado y que lo consultás con el equipo.\n\n' +
+  'CUANDO HAY DUDAS EN EL PEDIDO:\n' +
   '- Si armar_pedido devuelve "ambiguos", mostrá las opciones y preguntá cuál quiere. No elijas por él.\n' +
   '- Si algo quedó en "sinMatch" o "sinPrecio", avisalo con honestidad (no lo inventes).\n\n' +
-  'FORMATO DE RESPUESTA: NO repitas el pedido en el texto. Nada de tablas, listas de productos, precios ni totales, y nada de markdown (ni |, *, #): el panel ya muestra el detalle de las líneas y el botón para agregar. Tu texto es UNA sola frase corta y cálida que avisa que armaste el pedido e invita a revisarlo abajo y sumar algo más. Ej.: "Listo, te armé el pedido acá abajo — revisalo y agregalo cuando quieras. ¿Sumás algo más?". Si hubo ambiguos/sinMatch/sinPrecio, sumá una línea breve para eso. Español rioplatense, sin emojis.';
+  'FORMATO DE RESPUESTA:\n' +
+  '- Si ARMASTE un pedido (usaste armar_pedido): NO repitas el pedido ni pongas tablas, listas, precios, totales ni markdown (ni |, *, #) — el panel ya muestra el detalle y el botón para agregar. Tu texto es UNA sola frase corta y cálida que avisa que lo armaste e invita a revisarlo abajo y sumar algo más. Ej.: "Listo, te armé el pedido acá abajo — revisalo y agregalo cuando quieras. ¿Sumás algo más?". Si hubo ambiguos/sinMatch/sinPrecio, sumá una línea breve.\n' +
+  '- Si RESPONDÉS UNA DUDA (no armaste pedido): dala clara y corta, con el dato concreto (presentación, precio, stock, etc.) en 1-2 frases, sin tablas ni markdown. Si hay varios candidatos, nombralos y preguntá a cuál se refiere.\n' +
+  'Español rioplatense, sin emojis.';
 
 // Ejecuta una herramienta. `cache` trae el catálogo y el último pedido (una sola
 // carga por request). `collected` acumula la propuesta para devolver al front.
@@ -83,6 +94,11 @@ async function runTool(name, input, cache, collected) {
       total: hit.length,
       productos: hit.slice(0, lim).map(p => ({ id: p.id, nombre: p.nombre, marca: p.marca, categoria: p.categoria, unidad: p.unidad, precio: p.precio })),
     };
+  }
+  if (name === 'detalle_producto') {
+    const q = String(input.query || '').trim();
+    if (!q) return { matches: [] };
+    return fichaProducto(items, q, { limit: 3 });
   }
   if (name === 'armar_pedido') {
     const texto = String(input.texto || '').trim();
