@@ -60,6 +60,11 @@ const TOOLS = [
     description: 'Devuelve la FICHA de un producto del catálogo del cliente para responder dudas de pre-venta: presentación (unidad y peso), código, precio del cliente, stock disponible, descripción y atributos (ficha técnica: ingredientes, gluten, origen, etc., SOLO si el distribuidor los cargó). Usala para "¿de cuánto viene?", "¿qué código tiene?", "¿cuánto sale?", "¿hay stock?", "¿tiene gluten?". Puede devolver varios candidatos si el nombre es genérico. Para gluten/alérgenos/ingredientes: respondé SOLO si aparece en atributos; si no está, decí que no lo tenés confirmado — nunca lo deduzcas del nombre.',
     input_schema: { type: 'object', properties: { query: { type: 'string', description: 'nombre, marca o código del producto sobre el que pregunta' } }, required: ['query'] },
   },
+  {
+    name: 'historial_del_cliente',
+    description: 'Devuelve el ÚLTIMO pedido real de este cliente: los productos con su cantidad típica y su precio. Usala cuando el cliente dice "lo de siempre"/"lo del último pedido" y querés mostrarle QUÉ incluye antes de armarlo, o para sugerir de forma proactiva reponer lo habitual ("¿te repongo las 12 de harina como la última vez?"). Devuelve hayHistorial:false si el cliente todavía no tiene pedidos — en ese caso no inventes qué compra.',
+    input_schema: { type: 'object', properties: {}, required: [] },
+  },
 ];
 
 const SYSTEM = (nombre) =>
@@ -74,6 +79,7 @@ const SYSTEM = (nombre) =>
   '    • Si dudás entre preguntar un dato y pedir para comprar, tratalo como DUDA: usá detalle_producto.\n' +
   '- Podés encadenar varias herramientas antes de responder.\n\n' +
   'REGLA DE ORO DEL PEDIDO: vos ARMÁS el pedido; el cliente lo CONFIRMA. NUNCA digas que el pedido quedó hecho/enviado/confirmado, ni que "está en el carrito" o "lo agregué": todavía NO lo está — queda listo en el panel para que el cliente lo revise y lo agregue él tocando el botón.\n\n' +
+  'MEMORIA DEL CLIENTE: tenés historial_del_cliente, que te da su último pedido real (productos y cantidades típicas). Usalo para ser útil y proactivo como el mejor vendedor: si el cliente dice "lo de siempre" podés mostrarle qué incluye antes de armarlo; si viene a reponer o saluda sin saber qué pedir, podés ofrecerle repetir lo habitual con las cantidades de la última vez ("la última vez llevaste 12 de harina y 6 de X, ¿te lo repongo?"). Ofrecé y preguntá — no lo armes solo. Si hayHistorial es false, no supongas qué compra ni lo menciones.\n\n' +
   'GLUTEN / ALÉRGENOS / INGREDIENTES (importante): respondé SOLO si el dato aparece en los "atributos" que devuelve detalle_producto. Si no está, NO lo deduzcas del nombre ni lo inventes: decí con honestidad que no lo tenés confirmado y que lo consultás con el equipo.\n\n' +
   'CUANDO HAY DUDAS EN EL PEDIDO:\n' +
   '- Si armar_pedido devuelve "ambiguos", mostrá las opciones y preguntá cuál quiere. No elijas por él.\n' +
@@ -101,6 +107,15 @@ async function runTool(name, input, cache, collected) {
     const q = String(input.query || '').trim();
     if (!q) return { matches: [] };
     return fichaProducto(items, q, { limit: 3 });
+  }
+  if (name === 'historial_del_cliente') {
+    const ultimo = await cache.habituales();               // [{ productId, qtyTipica }]
+    if (!Array.isArray(ultimo) || !ultimo.length) return { hayHistorial: false, ultimoPedido: [] };
+    const byId = new Map(items.map(p => [String(p.id), p]));
+    const lineas = ultimo
+      .map(u => { const p = byId.get(String(u.productId)); return p ? { nombre: p.nombre, marca: p.marca, unidad: p.unidad, qtyTipica: u.qtyTipica, precio: p.precio } : null; })
+      .filter(Boolean);
+    return { hayHistorial: lineas.length > 0, ultimoPedido: lineas };
   }
   if (name === 'armar_pedido') {
     const texto = String(input.texto || '').trim();
