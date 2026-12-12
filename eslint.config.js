@@ -88,6 +88,24 @@ export default [
     },
   },
 
+  // ── Eval scripts (Node CLI, salida por consola esperada) ──────────────────
+  {
+    files: ['evals/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...globals.node,
+        ...globals.es2022,
+      },
+    },
+    rules: {
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+      'no-undef': 'error',
+      'no-console': 'off',
+    },
+  },
+
   // ── API serverless files (Node env, no JSX) ───────────────────────────────
   {
     files: ['api/**/*.js'],
